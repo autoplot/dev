@@ -1,0 +1,165 @@
+from java.awt import Color, GradientPaint, RenderingHints, Dimension
+from java.awt.geom import Path2D, Ellipse2D
+from javax.swing import JPanel, JFrame, Timer, SwingUtilities
+from java.lang import System, Runnable
+from math import sin, cos, pi, sqrt, atan2
+from random import random
+from java.awt.event import ActionListener
+
+setScriptTitle('3D Aquarium')
+setScriptDescription('A software-rendered aquarium with animated 3D fish meshes.')
+nfish = getParam('nfish', 9, 'Number of fish')
+
+# Local coordinates: nose is +X, up is +Y, width is Z.
+vertices = []
+faces = []
+N = 12
+rings = [(-0.92,0.10,0.07),(-0.65,0.30,0.16),
+         (-0.20,0.48,0.24),(0.30,0.43,0.23),
+         (0.70,0.25,0.15),(0.91,0.06,0.06)]
+for x, ry, rz in rings:
+    for j in range(N):
+        a = 2*pi*j/N
+        vertices.append((x,ry*cos(a),rz*sin(a)))
+for i in range(len(rings)-1):
+    for j in range(N):
+        k = (j+1)%N
+        faces.append(([i*N+j,i*N+k,(i+1)*N+k,(i+1)*N+j],0))
+faces.append((range(N-1,-1,-1),0))
+faces.append((range((len(rings)-1)*N,len(rings)*N),0))
+
+def fin(points, material):
+    idx = len(vertices)
+    vertices.extend(points)
+    faces.append((range(idx,idx+len(points)),material))
+
+# Tail, dorsal and ventral fins, and paired pectoral fins.
+fin([(-0.85,0,0),(-1.48,0.48,0),(-1.30,0,0),(-1.48,-0.48,0)],1)
+fin([(-0.65,0.22,0),(-0.40,0.76,0),(0.38,0.38,0)],1)
+fin([(-0.65,-0.22,0),(-0.35,-0.61,0),(0.22,-0.36,0)],1)
+for side in [-1,1]:
+    fin([(0.25,-0.04,side*0.21),(-0.38,-0.34,side*0.48),(-0.20,0.02,side*0.24)],1)
+
+# Small spherical eye meshes, on both sides of the head.
+for side in [-1,1]:
+    for radius, zc, material in [(0.105,side*0.155,2),(0.056,side*0.235,3)]:
+        base = len(vertices)
+        for i in range(5):
+            a = pi*i/4.0
+            for j in range(8):
+                b = 2*pi*j/8.0
+                vertices.append((0.59+radius*cos(a),0.12+radius*sin(a)*cos(b),zc+radius*sin(a)*sin(b)))
+        for i in range(4):
+            for j in range(8):
+                k=(j+1)%8
+                faces.append(([base+i*8+j,base+i*8+k,base+(i+1)*8+k,base+(i+1)*8+j],material))
+
+class Fish:
+    def __init__(self):
+        self.phase=random()*2*pi
+        self.speed=0.22+0.30*random()
+        self.rx=2.8+1.8*random()
+        self.rz=1.1+1.5*random()
+        self.y=-1.5+3.0*random()
+        self.size=0.40+0.35*random()
+        self.color=Color.getHSBColor(random(),0.82,1.0)
+
+    def polygons(self,t,out):
+        a=self.phase+t*self.speed
+        cx=self.rx*cos(a)
+        cz=self.rz*sin(a)
+        cy=self.y+0.22*sin(a*2+self.phase)
+        # Tangent to the elliptical swimming path.
+        yaw=atan2(self.rz*cos(a),-self.rx*sin(a))
+        c=cos(yaw)
+        s=sin(yaw)
+        vv=[]
+        for x,y,z in vertices:
+            bend=max(0.0,0.35-x)
+            z=z+0.19*bend*bend*sin(9*t+3*x+self.phase)
+            vv.append((cx+self.size*(c*x-s*z),cy+self.size*y,cz+self.size*(s*x+c*z)))
+        for indices,material in faces:
+            pts=[vv[i] for i in indices]
+            a,b,d=pts[0],pts[1],pts[2]
+            ux,uy,uz=b[0]-a[0],b[1]-a[1],b[2]-a[2]
+            vx,vy,vz=d[0]-a[0],d[1]-a[1],d[2]-a[2]
+            nx,ny,nz=uy*vz-uz*vy,uz*vx-ux*vz,ux*vy-uy*vx
+            norm=sqrt(nx*nx+ny*ny+nz*nz)
+            if norm<1e-10: continue
+            # Two-sided diffuse illumination, including thin fins.
+            light=0.32+0.68*abs((-0.35*nx+0.80*ny-0.48*nz)/norm)
+            col=self.color
+            if material==1: col=col.darker()
+            if material==2: col=Color(245,240,195)
+            if material==3: col=Color(12,12,18)
+            depth=sum([p[2] for p in pts])/float(len(pts))
+            fog=max(0.0,min(0.35,(depth+3)*0.055))
+            rgb=[]
+            for v,water in [(col.getRed(),15),(col.getGreen(),80),(col.getBlue(),105)]:
+                rgb.append(int(max(0,min(255,v*light*(1-fog)+water*fog))))
+            out.append((depth,pts,Color(rgb[0],rgb[1],rgb[2])))
+
+fish=[Fish() for i in range(nfish)]
+bubbles=[(random(),random(),random()) for i in range(35)]
+started=System.currentTimeMillis()
+
+class Tank(JPanel):
+    def paintComponent(self,g):
+        w,h=self.getWidth(),self.getHeight()
+        if w<=0 or h<=0: return
+        t=(System.currentTimeMillis()-started)/1000.0
+        g=g.create()
+        try:
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON)
+            g.setPaint(GradientPaint(0.0,0.0,Color(24,135,161),0.0,float(h),Color(2,20,43)))
+            g.fillRect(0,0,w,h)
+            g.setPaint(GradientPaint(0.0,h*0.88,Color(150,140,100),0.0,float(h),Color(65,57,43)))
+            g.fillRect(0,int(h*0.88),w,h-int(h*0.88))
+            polys=[]
+            for f in fish: f.polygons(t,polys)
+            # Camera is at Z=-9, looking along +Z.
+            # Draw far polygons first, across all fish.
+            polys.sort(lambda a,b: cmp(b[0],a[0]))
+            focal=min(w*0.85,h*1.45)
+            for depth,pts,col in polys:
+                path=Path2D.Double()
+                first=1
+                for x,y,z in pts:
+                    scale=focal/(9.0+z)
+                    px=w*0.5+x*scale
+                    py=h*0.46-y*scale
+                    if first:
+                        path.moveTo(px,py)
+                        first=0
+                    else: path.lineTo(px,py)
+                path.closePath()
+                g.setColor(col)
+                g.fill(path)
+            for x,y,r in bubbles:
+                yy=(y-t*(0.035+0.055*r))%1.0
+                xx=x*w+7*sin(t*2+y*20)
+                rr=2+4*r
+                g.setColor(Color(205,245,255,110))
+                g.draw(Ellipse2D.Double(xx,yy*h,2*rr,2*rr))
+        finally:
+            g.dispose()
+
+class Launch(Runnable):
+    def run(self):
+        panel=Tank()
+        panel.setPreferredSize(Dimension(1000,600))
+        frame=JFrame('Autoplot 3D Aquarium')
+        frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE)
+        frame.setContentPane(panel)
+        frame.pack()
+        class TimerListener(ActionListener):
+            def actionPerformed(self, event):
+                if frame.isDisplayable():
+                    panel.repaint()
+                else:
+                    event.getSource().stop()
+        timer = Timer(40, TimerListener())    
+        frame.setVisible(True)
+        timer.start()
+
+SwingUtilities.invokeLater(Launch())
