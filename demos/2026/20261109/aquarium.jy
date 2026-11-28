@@ -8,8 +8,12 @@ from java.awt.event import ActionListener
 
 setScriptTitle('3D Aquarium')
 setScriptDescription('A software-rendered aquarium with animated 3D fish meshes.')
-nfish = getParam('nfish', 9, 'Number of fish')
+nfish = getParam('nfish', 1, 'Number of fish')
 
+dsb= DataSetBuilder(2,100,3)
+dsb.setLabel(0,'bx')
+dsb.setLabel(1,'by')
+dsb.setLabel(2,'bz')
 # Local coordinates: nose is +X, up is +Y, width is Z.
 vertices = []
 faces = []
@@ -69,6 +73,7 @@ class Fish:
         cx=self.rx*cos(a)
         cz=self.rz*sin(a)
         cy=self.y+0.22*sin(a*2+self.phase)
+        dsb.nextRecord([cx,cy,cz])
         # Tangent to the elliptical swimming path.
         yaw=atan2(self.rz*cos(a),-self.rx*sin(a))
         c=cos(yaw)
@@ -98,6 +103,8 @@ class Fish:
             for v,water in [(col.getRed(),15),(col.getGreen(),80),(col.getBlue(),105)]:
                 rgb.append(int(max(0,min(255,v*light*(1-fog)+water*fog))))
             out.append((depth,pts,Color(rgb[0],rgb[1],rgb[2])))
+        ds= dsb.getDataSet()
+        plot(ds[:,0],ds[:,1])
 
 fish=[Fish() for i in range(nfish)]
 bubbles=[(random(),random(),random()) for i in range(35)]
