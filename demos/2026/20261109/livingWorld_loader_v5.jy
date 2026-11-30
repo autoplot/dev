@@ -1,0 +1,20 @@
+# Run this script with livingWorld_v5.jy beside it.
+resourceURI=getParam('resourceURI',PWD+'livingWorld_v5.jy','World source file')
+filename=str(getFile(resourceURI))
+f=open(filename,'r')
+try:
+    lines=f.readlines()
+finally:
+    f.close()
+boundaries=[0]
+for i in range(len(lines)):
+    if lines[i].startswith('# === COMPILE SECTION ==='):
+        boundaries.append(i)
+boundaries.append(len(lines))
+namespace=globals()
+for i in range(len(boundaries)-1):
+    first=boundaries[i]
+    last=boundaries[i+1]
+    source='\n'*first+''.join(lines[first:last])+'\n'
+    print 'Compiling world lines',first+1,'through',last
+    exec compile(source,filename,'exec') in namespace,namespace
