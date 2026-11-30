@@ -1,0 +1,127 @@
+from math import pi
+
+setScriptTitle('Complex Waveform Calibration')
+setScriptDescription(
+    'Demonstrate waveform calibration using complex '
+    'multiplication in frequency space followed by an IFFT.'
+)
+
+gain1 = getParam('gain1', 2.0, 'Gain at 10 Hz')
+phase1 = getParam('phase1', 45.0, 'Phase at 10 Hz, degrees')
+
+gain2 = getParam('gain2', 0.5, 'Gain at 30 Hz')
+phase2 = getParam('phase2', -90.0, 'Phase at 30 Hz, degrees')
+
+# Construct a waveform with exactly one second of data.
+
+n = 1024
+dt = 1.0 / n
+
+t = indgen(n) * dt
+t.putProperty(QDataSet.UNITS, Units.seconds)
+
+waveform = sin(2*pi*10*t) + 0.5*sin(2*pi*30*t)
+waveform.putProperty(QDataSet.DEPEND_0, t)
+
+# Transform into frequency space.
+
+spectrum = fft(waveform)
+
+# Construct signed frequencies in FFT order.
+# Positive frequencies are followed by negative frequencies.
+
+freq = zeros(n)
+
+for k in xrange(n):
+    if k <= n/2:
+        freq[k] = k / (n*dt)
+    else:
+        freq[k] = (k-n) / (n*dt)
+
+freq.putProperty(QDataSet.UNITS, Units.hertz)
+
+# Construct the calibration, initially unity everywhere.
+
+gain = ones(n)
+phase = zeros(n)
+
+for k in xrange(n):
+    f = freq[k].value()
+
+    if f == 10:
+        gain[k] = gain1
+        phase[k] = phase1
+
+    elif f == -10:
+        gain[k] = gain1
+        phase[k] = -phase1
+
+    elif f == 30:
+        gain[k] = gain2
+        phase[k] = phase2
+
+    elif f == -30:
+        gain[k] = gain2
+        phase[k] = -phase2
+
+# Convert gain and phase to real and imaginary components.
+
+phase = phase * pi / 180.0
+
+calReal = gain * cos(phase)
+calImag = gain * sin(phase)
+
+# Extract the real and imaginary parts of the FFT.
+
+xr = spectrum[:,0]
+xi = spectrum[:,1]
+
+# Complex multiplication:
+#
+# (a + ib)(c + id) = (ac - bd) + i(ad + bc)
+
+yr = xr * calReal - xi * calImag
+yi = xr * calImag + xi * calReal
+
+# Preserve the FFT metadata and complex representation.
+
+calibratedSpectrum = copy(spectrum)
+
+calibratedSpectrum[:,0] = yr
+calibratedSpectrum[:,1] = yi
+
+# Transform back into the time domain.
+
+calibrated = ifft(calibratedSpectrum)
+
+# If IFFT returns a complex dataset, retain the real part
+# and report the residual imaginary component.
+
+if calibrated.rank() == 2:
+    print 'Imaginary residual:', max(abs(calibrated[:,1]))
+    calibrated = calibrated[:,0]
+
+calibrated.putProperty(QDataSet.DEPEND_0, t)
+
+# Calculate the analytically expected waveform independently.
+
+expected = (
+    gain1 * sin(2*pi*10*t + phase1*pi/180.0)
+    + 0.5*gain2 * sin(2*pi*30*t + phase2*pi/180.0)
+)
+
+expected.putProperty(QDataSet.DEPEND_0, t)
+
+# Calculate the error.
+
+error = calibrated - expected
+
+print 'Maximum calibration error:', max(abs(error))
+
+# Display the results.
+
+setLayout(3,1)
+
+plot(0, t, waveform, title='Original Waveform')
+plot(1, t, calibrated, title='Calibrated Waveform')
+plot(2, t, error, title='Error Relative to Analytical Solution')
