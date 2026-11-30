@@ -1,0 +1,305 @@
+from java.io import File, IOException
+from java.net import URI
+from javax.swing import JFileChooser, UIManager
+from javax.swing import SwingUtilities
+from javax.swing.filechooser import FileSystemView
+from java.lang import Runnable,Boolean
+from org.das2.util.filesystem import FileSystem
+from jarray import array
+
+import traceback
+
+setScriptTitle('Web File Chooser')
+setScriptDescription('Experiment with a JFileChooser backed by a Das2 FileSystem.')
+
+rootURI = getParam('rootURI',
+                   'https://autoplot.org/data/',
+                   'Root URI of the filesystem')
+
+
+class WebFile(File):
+
+    def __init__(self, view, remotePath, folder):
+        remotePath = '/' + remotePath.strip('/')
+
+        # Give the underlying Java File a unique virtual path.
+        File.__init__(self, view.virtualRoot + remotePath)
+
+        self.view = view
+        self.remotePath = remotePath
+        self.folder = folder
+
+    def getName(self):
+        if self.remotePath == '/':
+            return str(self.view.fs.getRootURI())
+        return self.remotePath.split('/')[-1]
+
+    def exists(self):
+        return self.view.entries.has_key(self.remotePath)
+
+    def isDirectory(self):
+        return self.folder
+
+    def isFile(self):
+        return not self.folder
+
+    def isHidden(self):
+        return self.getName().startswith('.')
+
+    def canRead(self):
+        return True
+
+    def canWrite(self):
+        return False
+
+    def length(self):
+        # Avoid network requests from Swing.
+        return 0
+
+    def lastModified(self):
+        # Metadata can be added later.
+        return 0
+
+    def isAbsolute(self):
+        return True
+
+    def getAbsoluteFile(self):
+        return self
+
+    def getCanonicalFile(self):
+        return self
+
+    def getParentFile(self):
+        if self.remotePath == '/':
+            return None
+
+        parentPath = self.remotePath[:self.remotePath.rfind('/')]
+
+        if parentPath == '':
+            parentPath = '/'
+
+        return self.view.makeFile(parentPath, True)
+
+    def getParent(self):
+        parent = self.getParentFile()
+        if parent is None:
+            return None
+        return parent.getPath()
+
+    def toURI(self):
+        path = self.remotePath.lstrip('/')
+
+        if self.folder and path != '':
+            path = path + '/'
+
+        relativeURI = URI(None, None, path, None)
+
+        return self.view.fs.getRootURI().resolve(relativeURI)
+
+    def listFiles(self, *args):
+        return self.view.getFiles(self, False)
+
+    def mkdir(self):
+        return False
+
+    def mkdirs(self):
+        return False
+
+    def delete(self):
+        return False
+
+    def renameTo(self, destination):
+        return False
+
+
+class WebFileSystemView(FileSystemView):
+
+    def __init__(self, fs):
+        self.fs = fs
+        self.entries = {}
+        self.virtualRoot = '/__webfilesystem__'
+
+        self.root = self.makeFile('/', True)
+
+    def makeFile(self, path, folder):
+        path = '/' + path.strip('/')
+
+        if self.entries.has_key(path):
+            return self.entries[path]
+
+        result = WebFile(self, path, folder)
+        self.entries[path] = result
+
+        return result
+
+    def getRoots(self):
+        return array([self.root], File)
+
+    def getHomeDirectory(self):
+        return self.root
+
+    def getDefaultDirectory(self):
+        return self.root
+
+    def getParentDirectory(self, file):
+        if isinstance(file, WebFile):
+            return file.getParentFile()
+        return None
+
+    def isRoot(self, file):
+        return self.isFileSystemRoot(file)
+
+    def isFileSystemRoot(self, file):
+        if isinstance(file, WebFile):
+            return file.remotePath == '/'
+        return False
+
+    def isFileSystem(self, file):
+        return isinstance(file, WebFile)
+
+    def isTraversable(self, file):
+        if isinstance(file, WebFile):
+            return file.isDirectory()
+        return False
+
+    def isHiddenFile(self, file):
+        return file.isHidden()
+
+    def isDrive(self, file):
+        return False
+
+    def isFloppyDrive(self, file):
+        return False
+
+    def isComputerNode(self, file):
+        return False
+
+    def getSystemDisplayName(self, file):
+        return file.getName()
+
+    def getSystemTypeDescription(self, file):
+        if file.isDirectory():
+            return 'Remote Folder'
+        return 'Remote File'
+
+    def getSystemIcon(self, file):
+        if file.isDirectory():
+            return UIManager.getIcon('FileView.directoryIcon')
+
+        return UIManager.getIcon('FileView.fileIcon')
+
+    def createNewFolder(self, containingDir):
+        raise IOException('Read-only remote filesystem')
+
+    def getChild(self, parent, name):
+        return self.createFileObject(parent, name)
+
+    def isParent(self, folder, file):
+        if isinstance(file, WebFile):
+            return folder.equals(file.getParentFile())
+        return False
+
+    def createFileObject(self, *args):
+
+        if len(args) == 2:
+            parent = args[0]
+            name = str(args[1])
+
+            if isinstance(parent, WebFile):
+                path = parent.remotePath.rstrip('/') + '/' + name
+            else:
+                path = '/' + name
+        else:
+            path = str(args[0])
+
+            if path.startswith(self.virtualRoot):
+                path = path[len(self.virtualRoot):]
+
+        path = '/' + path.strip('/')
+
+        if self.entries.has_key(path):
+            return self.entries[path]
+
+        # An unknown file, possibly typed into the filename field.
+        # Do not make a network request here.
+        return WebFile(self, path, False)
+
+    def getFiles(self, directory, useFileHiding):
+
+        if not isinstance(directory, WebFile):
+            return array([], File)
+
+        path = directory.remotePath
+
+        if not path.endswith('/'):
+            path = path + '/'
+
+        result = []
+
+        print 'Listing:', path
+
+        try:
+            names = self.fs.listDirectory(path)
+
+            for name in names:
+                name = str(name)
+
+                if name == '../' or name == './':
+                    continue
+
+                folder = name.endswith('/')
+                childPath = path + name.rstrip('/')
+
+                child = self.makeFile(childPath, folder)
+
+                if useFileHiding and child.isHidden():
+                    continue
+
+                result.append(child)
+
+        except:
+            traceback.print_exc()
+
+        return array(result, File)
+
+
+# Create the filesystem outside the Swing event dispatch thread.
+
+fs = FileSystem.create(URI(rootURI))
+
+
+class ShowChooser(Runnable):
+
+    def run(self):
+
+        view = WebFileSystemView(fs)
+
+        chooser = JFileChooser(view)
+        chooser.setCurrentDirectory(view.root)
+        chooser.setDialogTitle('Browse ' + str(fs.getRootURI()))
+
+        chooser.setFileSelectionMode(JFileChooser.FILES_ONLY)
+        chooser.setMultiSelectionEnabled(False)
+        chooser.setFileHidingEnabled(True)
+        chooser.setApproveButtonText('Select')
+
+        #chooser.putClientProperty('FileChooser.useShellFolder', Boolean.FALSE)
+        #chooser.putClientProperty('FileChooser.readOnly', Boolean.TRUE )
+
+        result = chooser.showOpenDialog(None)
+
+        if result == JFileChooser.APPROVE_OPTION:
+
+            selected = chooser.getSelectedFile()
+
+            if isinstance(selected, WebFile):
+                print 'Selected URI:'
+                print selected.toURI()
+            else:
+                print 'Unexpected file:', selected
+
+
+if SwingUtilities.isEventDispatchThread():
+    ShowChooser().run()
+else:
+    SwingUtilities.invokeLater(ShowChooser())
