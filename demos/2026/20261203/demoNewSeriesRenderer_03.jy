@@ -1,0 +1,27 @@
+from org.das2.graph import GraphUtil
+from java.lang import Double
+
+N= getParam( 'N', 10000, 'Number of nodes', { 'min':100, 'max':10000 } )
+
+#img= getDataSet( 'https://autoplot.org/data/image/Capture_00159.jpg' )
+img= getDataSet( 'https://autoplot.org/Logo96.png' )
+
+x= randu(2000) * img.length()
+y= randu(2000) * img.length(0)
+
+rr= interpolate( img[:,:,0], x, y )
+gg= interpolate( img[:,:,1], x, y )
+bb= interpolate( img[:,:,2], x, y )
+
+colors= rgbColorDataset(rr,gg,bb)
+
+tris= triangulate(x,y)
+
+dsb= DataSetBuilder(2,100,3)
+
+for t in tris:
+    dsb.nextRecord( [ x[t[0]], y[t[0]], colors[t[0]] ] )
+    dsb.nextRecord( [ x[t[2]], y[t[2]], colors[t[2]] ] )
+    dsb.nextRecord( [ x[t[2]], y[t[2]], Double.NaN ] )
+
+plot( dsb.getDataSet(), symbol='none', lineStyle='solid' )

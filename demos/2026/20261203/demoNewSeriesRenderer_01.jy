@@ -1,0 +1,13 @@
+a= linspace(0,10*PI,1000)
+
+x= cos(a) * a + randn(1000)
+y= sin(a) * a + randn(1000)
+z= 1 / exp( sqrt( x**2 + y**2) )
+
+s= findgen(len(x))
+
+x= x[s]
+y= y[s]
+z= z[s]
+
+plot( x, y, z, symbolSize=10, lineStyle='solid', lineThick=4 )
