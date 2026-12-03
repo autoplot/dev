@@ -19,9 +19,26 @@ tris= triangulate(x,y)
 
 dsb= DataSetBuilder(2,100,3)
 
+def shrinkTriangle(t):
+    midx= ( x[t[0]] + x[t[1]] + x[t[2]] ) / 3
+    midy= ( y[t[0]] + y[t[1]] + y[t[2]] ) / 3
+    xx0= ( 2 * x[t[0]] + midx ) / 3
+    xx1= ( 2 * x[t[1]] + midx ) / 3
+    xx2= ( 2 * x[t[2]] + midx ) / 3
+    yy0= ( 2 * y[t[0]] + midy ) / 3
+    yy1= ( 2 * y[t[1]] + midy ) / 3
+    yy2= ( 2 * y[t[2]] + midy ) / 3
+    return [xx0,xx1,xx2], [yy0,yy1,yy2]
+
+def length( x1, y1, x2, y2 ):
+    return sqrt( (x2-x1)**2 + (y2-y1)**2 )
+    
 for t in tris:
-    dsb.nextRecord( [ x[t[0]], y[t[0]], colors[t[0]] ] )
-    dsb.nextRecord( [ x[t[2]], y[t[2]], colors[t[2]] ] )
-    dsb.nextRecord( [ x[t[2]], y[t[2]], Double.NaN ] )
+    xy= shrinkTriangle(t)
+    l= length( xy[0][0], xy[1][0],xy[0][1], xy[1][1] )
+    if l>2 and l<6:
+        dsb.nextRecord( [ xy[0][0], xy[1][0], colors[t[0]] ] )
+        dsb.nextRecord( [ xy[0][1], xy[1][1], colors[t[2]] ] )
+        dsb.nextRecord( [ xy[0][2], xy[1][2], Double.NaN ] )
 
 plot( dsb.getDataSet(), symbol='none', lineStyle='solid' )
