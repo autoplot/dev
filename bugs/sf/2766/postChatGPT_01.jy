@@ -1,0 +1,24 @@
+from java.util.regex import Pattern
+
+resourceURI= getParam( 'resourceURI', PWD + 'postChatGPT_01.csv', 'example file to load' )
+
+ff= getFile( resourceURI, monitor )
+pattern = Pattern.compile('^\s*\(([-+]?\d+(?:\.\d+)?(?:e[-+]?\d+)?)([-+]\d+(?:\.\d+)?(?:e[-+]?\d+)?)j\),\s*\(([-+]?\d+(?:\.\d+)?(?:e[-+]?\d+)?)([-+]\d+(?:\.\d+)?(?:e[-+]?\d+)?)j\),\s*\(([-+]?\d+(?:\.\d+)?(?:e[-+]?\d+)?)([-+]\d+(?:\.\d+)?(?:e[-+]?\d+)?)j\)\s*')
+
+dsb= DataSetBuilder(2,1000,5)
+
+fln= open( str(ff) )
+for line in fln.readlines():
+    m= pattern.matcher(line)
+    if ( m.matches() ):
+         ff= m.group(1)
+         x_real= m.group(3)
+         x_imag= m.group(4)
+         y_real= m.group(3)  # TEMPORARILY Do WHAT DAVE DOES
+         y_imag= m.group(4)  # TEMPORARILY Do WHAT DAVE DOES -- should be m.group(6)  
+         dsb.nextRecord([ int(float(ff)), x_real, x_imag, y_real, y_imag ] )
+
+for i in xrange(int(float(ff))+1,1026):
+    dsb.nextRecord([ i, x_real, x_imag, y_real, y_imag ] )
+
+plot(dsb.getDataSet())    
