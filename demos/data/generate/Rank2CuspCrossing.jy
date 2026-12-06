@@ -1,0 +1,256 @@
+from java.util import Random
+from java.lang import Math
+from java.io import File
+from org.das2.datum import Units
+from org.das2.qds import DDataSet, QDataSet
+
+setScriptTitle('Synthetic Cusp Crossing')
+setScriptDescription('''
+<html>
+Simulate ion and electron observations during a
+magnetospheric cusp crossing.<br>
+Includes energy-dispersed ion precipitation,
+structured electron precipitation, moving plasma
+boundaries, and correlated fluctuations.<br>
+All measurements are synthetic.
+</html>
+''')
+
+start = getParam('start', '2026-01-01T00:00:00Z',
+                 'Start time')
+duration = getParam('duration', 1200, 'Duration in seconds')
+cadence = getParam('cadence', 1, 'Cadence in seconds')
+nEnergy = getParam('nEnergy', 64, 'Number of energy channels')
+seed = getParam('seed', 42, 'Random number seed')
+structure = getParam('structure', 1.0, 'Strength of fluctuations')
+dispersion = getParam('dispersion', 1.0, 'Ion dispersion strength')
+output = getParam('output', '', 'Output CDF filename (optional)')
+
+rng = Random(seed)
+
+nTime = int(duration / float(cadence))
+
+if nTime < 2 or nEnergy < 2:
+    raise ValueError('At least two samples and channels required')
+
+# ---------------------------------------------------------
+# Coordinate datasets
+# ---------------------------------------------------------
+
+tt = DDataSet.createRank1(nTime)
+ee = DDataSet.createRank1(nEnergy)
+
+t0 = datum(start).doubleValue(Units.us2000)
+
+for i in xrange(nTime):
+    tt.putValue(i, t0 + i * cadence * 1.e6)
+
+tt.putProperty(QDataSet.UNITS, Units.us2000)
+tt.putProperty(QDataSet.NAME, 'Epoch')
+tt.putProperty(QDataSet.MONOTONIC, 1)
+
+emin = 10.0
+emax = 30000.0
+
+for j in xrange(nEnergy):
+    f = j / float(nEnergy - 1)
+    ee.putValue(j, emin * Math.pow(emax / emin, f))
+
+ee.putProperty(QDataSet.UNITS, Units.eV)
+ee.putProperty(QDataSet.NAME, 'Energy')
+ee.putProperty(QDataSet.LABEL, 'Energy (eV)')
+ee.putProperty(QDataSet.SCALE_TYPE, 'log')
+
+# ---------------------------------------------------------
+# Plasma population models
+# ---------------------------------------------------------
+
+def sigmoid(x):
+    return 0.5 * (1.0 + Math.tanh(x))
+
+def window(t, begin, end, width):
+    return (sigmoid((t - begin) / width)
+            - sigmoid((t - end) / width))
+
+def gaussian(x, center, width):
+    z = (x - center) / width
+    return Math.exp(-0.5 * z * z)
+
+def thermal(e, temperature, amplitude):
+    x = e / temperature
+    return amplitude * x * Math.exp(1.0 - x)
+
+def spectralPeak(e, center, width, amplitude):
+    x = Math.log(e / center)
+    return amplitude * gaussian(x, 0.0, width)
+
+def dispersedIons(t, e, onset, amplitude):
+    # Higher energy ions arrive earlier.
+    delay = dispersion * 90.0 * Math.sqrt(1000.0 / e)
+    arrival = onset + delay
+
+    envelope = gaussian(t, arrival, 35.0)
+    spectrum = spectralPeak(e, 1200.0, 1.3, amplitude)
+
+    return envelope * spectrum
+
+# ---------------------------------------------------------
+# Allocate analyzer measurements
+# ---------------------------------------------------------
+
+ions = DDataSet.createRank2(nTime, nEnergy)
+electrons = DDataSet.createRank2(nTime, nEnergy)
+
+# Correlated fluctuations shared between populations.
+commonNoise = 0.0
+ionNoise = 0.0
+electronNoise = 0.0
+boundaryNoise = 0.0
+
+alpha = Math.exp(-cadence / 12.0)
+beta = Math.sqrt(1.0 - alpha * alpha)
+
+monitor.setTaskSize(nTime)
+monitor.started()
+
+# ---------------------------------------------------------
+# Fly through the cusp
+# ---------------------------------------------------------
+
+for i in xrange(nTime):
+
+    if monitor.isCancelled():
+        monitor.finished()
+        raise Exception('Simulation cancelled')
+
+    monitor.setTaskProgress(i)
+
+    # Normalize morphology to a nominal 20-minute crossing.
+    t = 1200.0 * i * cadence / duration
+
+    commonNoise = (alpha * commonNoise
+                   + beta * rng.nextGaussian())
+
+    ionNoise = (alpha * ionNoise
+                + beta * rng.nextGaussian())
+
+    electronNoise = (alpha * electronNoise
+                     + beta * rng.nextGaussian())
+
+    boundaryNoise = (0.98 * boundaryNoise
+                     + 0.2 * rng.nextGaussian())
+
+    boundary = structure * 5.0 * boundaryNoise
+
+    cusp = window(t + boundary, 250.0, 990.0, 12.0)
+    magnetosphere = 1.0 - sigmoid((t - 250.0) / 15.0)
+    polarCap = sigmoid((t - 990.0) / 15.0)
+
+    # Mesoscale structures within the cusp.
+    patches = (0.65
+               + 0.7 * gaussian(t, 430.0, 35.0)
+               + 1.1 * gaussian(t, 630.0, 60.0)
+               + 0.8 * gaussian(t, 860.0, 25.0))
+
+    modulation = Math.exp(structure * 0.3 * commonNoise)
+
+    ionMod = Math.exp(structure * 0.2 * ionNoise)
+    electronMod = Math.exp(structure * 0.2 * electronNoise)
+
+    ionTemperature = 450.0 * Math.exp(
+        structure * 0.25 * commonNoise)
+
+    electronTemperature = 85.0 * Math.exp(
+        structure * 0.2 * electronNoise)
+
+    for j in xrange(nEnergy):
+
+        e = ee.value(j)
+
+        # Hot magnetospheric ions.
+        fi = magnetosphere * thermal(e, 4500.0, 2.e3)
+
+        # Magnetosheath-like cusp population.
+        fi = fi + cusp * patches * thermal(
+            e, ionTemperature, 2.e5)
+
+        # Two separate dispersed injections.
+        fi = fi + cusp * dispersedIons(t, e, 285.0, 8.e5)
+        fi = fi + cusp * dispersedIons(t, e, 690.0, 5.e5)
+
+        # Cold, tenuous polar cap population.
+        fi = fi + polarCap * thermal(e, 30.0, 2.e3)
+
+        # Magnetospheric electrons.
+        fe = magnetosphere * thermal(e, 1800.0, 8.e3)
+
+        # Soft cusp electron precipitation.
+        fe = fe + cusp * patches * thermal(
+            e, electronTemperature, 8.e5)
+
+        # Intermittent suprathermal electron component.
+        fe = fe + cusp * gaussian(t, 625.0, 40.0) * thermal(
+            e, 550.0, 2.e5)
+
+        # Polar cap electrons.
+        fe = fe + polarCap * thermal(e, 20.0, 1.e3)
+
+        # Multiplicative measurement noise.
+        fi = fi * modulation * ionMod
+        fe = fe * modulation * electronMod
+
+        fi = fi * Math.exp(0.15 * rng.nextGaussian())
+        fe = fe * Math.exp(0.15 * rng.nextGaussian())
+
+        # Positive instrument background.
+        fi = fi + 3.0 * Math.exp(0.4 * rng.nextGaussian())
+        fe = fe + 3.0 * Math.exp(0.4 * rng.nextGaussian())
+
+        ions.putValue(i, j, fi)
+        electrons.putValue(i, j, fe)
+
+monitor.finished()
+
+# ---------------------------------------------------------
+# QDataSet metadata
+# ---------------------------------------------------------
+
+fluxUnits = Units.lookupUnits('cm^-2 s^-1 sr^-1 eV^-1')
+
+def configure(ds, name, title):
+
+    ds.putProperty(QDataSet.DEPEND_0, tt)
+    ds.putProperty(QDataSet.DEPEND_1, ee)
+    ds.putProperty(QDataSet.NAME, name)
+    ds.putProperty(QDataSet.LABEL, 'Differential number flux')
+    ds.putProperty(QDataSet.TITLE, title)
+    ds.putProperty(QDataSet.UNITS, fluxUnits)
+    ds.putProperty(QDataSet.SCALE_TYPE, 'log')
+    ds.putProperty(QDataSet.RENDER_TYPE, 'spectrogram')
+    ds.putProperty(QDataSet.FILL_VALUE, -1.e31)
+
+configure(ions, 'Ion_Flux', 'Synthetic Cusp - Ions')
+configure(electrons, 'Electron_Flux', 'Synthetic Cusp - Electrons')
+
+# ---------------------------------------------------------
+# Display the virtual spacecraft observations
+# ---------------------------------------------------------
+
+setLayout(2, 1)
+
+plot(0, ions)
+plot(1, electrons)
+
+# ---------------------------------------------------------
+# Optional CDF export
+# ---------------------------------------------------------
+
+if output != '':
+    filename = File(output).getAbsolutePath()
+
+    formatDataSet(ions, filename + '?arg_0=Ion_Flux')
+    formatDataSet(electrons,
+                  filename + '?arg_0=Electron_Flux&append=T')
+
+    print 'Wrote synthetic plasma measurements to:'
+    print filename
