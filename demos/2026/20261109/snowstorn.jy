@@ -1,0 +1,723 @@
+# label: Let It Snow! Version 2
+
+from java.awt import Color, BasicStroke, RenderingHints
+from java.awt import FlowLayout
+from java.awt.geom import Line2D, Path2D
+from java.awt.event import ActionListener, WindowAdapter
+from javax.swing import Timer, JPanel, JButton, JFrame, JLabel
+from javax.swing import SwingUtilities
+from java.lang import Double, Runnable, System
+
+from org.das2.qds import QDataSet, DataSetUtil,SemanticOps
+
+import random
+import math
+
+setScriptTitle('Let It Snow! Version 2')
+
+setScriptDescription(
+    'Snowflakes accumulate on scientific data. '
+    'Zoom in to explore individual snow crystals. '
+    'Snow persists when panning and zooming.'
+)
+
+snowRate = getParam('snowRate', 4, 'Snowflakes per frame')
+maxFlakes = getParam('maxFlakes', 400, 'Airborne flakes')
+maxSettled = getParam('maxSettled', 30000, 'Settled flakes')
+maxDepth = getParam('maxDepth', 40, 'Maximum snow depth in pixels')
+
+plotModel = dom.plots[0]
+dasPlot = plotModel.controller.dasPlot
+canvas = dasPlot.getCanvas()
+
+xaxis = dasPlot.getXAxis()
+yaxis = dasPlot.getYAxis()
+
+SNOW = Color(250, 253, 255)
+SHADOW = Color(125, 155, 185, 190)
+ICE = Color(210, 230, 245)
+
+PI = math.pi
+
+
+def finite(v):
+    return not Double.isNaN(v) and not Double.isInfinite(v)
+
+
+def makeCrystal(radius):
+
+    # Store the crystal as a collection of line segments
+    # relative to its center.
+
+    segments = []
+
+    branchPosition = random.uniform(0.35, 0.65)
+    branchLength = random.uniform(0.25, 0.45)
+    branchAngle = random.uniform(0.7, 1.1)
+
+    for i in xrange(6):
+
+        angle = i * PI / 3.0
+
+        dx = math.cos(angle)
+        dy = math.sin(angle)
+
+        segments.append(
+            (0.0, 0.0, radius*dx, radius*dy)
+        )
+
+        for fraction in [branchPosition, 0.78]:
+
+            bx = radius * fraction * dx
+            by = radius * fraction * dy
+
+            length = radius * branchLength
+
+            if fraction > 0.7:
+                length *= 0.6
+
+            for sign in [-1, 1]:
+
+                a = angle + sign * branchAngle
+
+                ex = bx + length * math.cos(a)
+                ey = by + length * math.sin(a)
+
+                segments.append((bx, by, ex, ey))
+
+    return segments
+
+
+class Snowflake:
+
+    def __init__(self, left, right, top):
+
+        self.px = random.uniform(left, right-1)
+        self.py = float(top)
+
+        self.radius = random.uniform(1.8, 5.5)
+        self.speed = random.uniform(0.6, 2.0)
+
+        self.phase = random.uniform(0, 2*PI)
+        self.angle = random.uniform(0, 2*PI)
+        self.spin = random.uniform(-0.025, 0.025)
+        self.drift = random.uniform(0.2, 0.9)
+
+        self.segments = makeCrystal(self.radius)
+
+    def getSegments(self):
+
+        c = math.cos(self.angle)
+        s = math.sin(self.angle)
+
+        result = []
+
+        for x1, y1, x2, y2 in self.segments:
+
+            result.append((
+                self.px + x1*c - y1*s,
+                self.py + x1*s + y1*c,
+                self.px + x2*c - y2*s,
+                self.py + x2*s + y2*c
+            ))
+
+        return result
+
+
+class SettledCrystal:
+
+    def __init__(self, flake):
+
+        # Store coordinates in permanent units.
+        # They are independent of subsequent axis ranges.
+
+        self.xu = xaxis.getUnits()
+        self.yu = yaxis.getUnits()
+
+        self.cx = self.dataX(flake.px)
+        self.cy = self.dataY(flake.py)
+
+        self.x0 = self.dataX(flake.px-flake.radius)
+        self.x1 = self.dataX(flake.px+flake.radius)
+
+        self.y0 = self.dataY(flake.py-flake.radius)
+        self.y1 = self.dataY(flake.py+flake.radius)
+
+        self.segments = []
+
+        for ax, ay, bx, by in flake.getSegments():
+
+            self.segments.append((
+                self.dataX(ax),
+                self.dataY(ay),
+                self.dataX(bx),
+                self.dataY(by)
+            ))
+
+    def dataX(self, px):
+        return xaxis.invTransform(px).doubleValue(self.xu)
+
+    def dataY(self, py):
+        return yaxis.invTransform(py).doubleValue(self.yu)
+
+    def project(self):
+
+        cx = xaxis.transform(self.cx, self.xu)
+        cy = yaxis.transform(self.cy, self.yu)
+
+        ax = xaxis.transform(self.x0, self.xu)
+        bx = xaxis.transform(self.x1, self.xu)
+
+        ay = yaxis.transform(self.y0, self.yu)
+        by = yaxis.transform(self.y1, self.yu)
+
+        return (
+            cx, cy,
+            min(ax, bx), min(ay, by),
+            max(ax, bx), max(ay, by)
+        )
+
+    def makePath(self):
+
+        path = Path2D.Double()
+
+        for ax, ay, bx, by in self.segments:
+
+            px1 = xaxis.transform(ax, self.xu)
+            py1 = yaxis.transform(ay, self.yu)
+
+            px2 = xaxis.transform(bx, self.xu)
+            py2 = yaxis.transform(by, self.yu)
+
+            path.moveTo(px1, py1)
+            path.lineTo(px2, py2)
+
+        return path
+
+
+class SnowScene:
+
+    def __init__(self):
+
+        self.airborne = []
+        self.settled = []
+
+        self.visible = []
+
+        self.terrain = []
+        self.surface = []
+
+        self.bounds = None
+        self.signature = None
+
+        self.frame = 0
+        self.enabled = True
+
+    def getBounds(self):
+
+        col = dasPlot.getColumn()
+        row = dasPlot.getRow()
+
+        return (
+            col.getDMinimum(),
+            row.getDMinimum(),
+            col.getDMaximum(),
+            row.getDMaximum()
+        )
+
+    def getDataSet(self):
+
+        renderers = dasPlot.getRenderers()
+
+        if len(renderers) == 0:
+            return None
+
+        return renderers[0].getDataSet()
+    
+    def getSignature(self):
+
+        ds = self.getDataSet()
+
+        return (
+            self.getBounds(),
+            xaxis.getDatumRange(),
+            yaxis.getDatumRange(),
+            xaxis.isLog(),
+            yaxis.isLog(),
+            System.identityHashCode(ds)
+        )
+
+    def addSegment(self, x0, y0, x1, y1):
+
+        left, top, right, bottom = self.bounds
+
+        if x1 < x0:
+            x0, x1 = x1, x0
+            y0, y1 = y1, y0
+
+        start = max(left, int(math.ceil(x0)))
+        stop = min(right-1, int(math.floor(x1)))
+
+        if x1 == x0:
+            start = max(left, int(x0))
+            stop = min(right-1, int(x0))
+
+        for px in xrange(start, stop+1):
+
+            if x1 == x0:
+                py = min(y0, y1)
+            else:
+                f = (px-x0)/(x1-x0)
+                py = y0 + f*(y1-y0)
+
+            if py >= top and py <= bottom:
+
+                index = px-left
+
+                self.terrain[index] = min(
+                    self.terrain[index], py
+                )
+
+    def rebuildTerrain(self):
+
+        oldBounds = self.bounds
+
+        left, top, right, bottom = self.getBounds()
+
+        width = right-left
+
+        if width < 2 or bottom <= top:
+            return
+
+        self.bounds = (left, top, right, bottom)
+
+        self.terrain = [float(bottom)] * width
+
+        # Keep airborne flakes in the same relative
+        # position when the plot is moved or resized.
+
+        if oldBounds is not None:
+
+            ol, ot, oright, ob = oldBounds
+
+            ow = oright-ol
+            oh = ob-ot
+
+            if ow > 0 and oh > 0:
+
+                sx = float(width)/ow
+                sy = float(bottom-top)/oh
+
+                for flake in self.airborne:
+
+                    flake.px = left + (flake.px-ol)*sx
+                    flake.py = top + (flake.py-ot)*sy
+
+        ds = self.getDataSet()
+
+        if ds is not None and ds.rank() == 1:
+
+            xx = ds.property(QDataSet.DEPEND_0)
+
+            if xx is None:
+                xx = linspace(0, ds.length()-1, ds.length())
+
+            xu = SemanticOps.getUnits(xx)
+            yu = SemanticOps.getUnits(ds)
+
+            weights = DataSetUtil.weightsDataSet(ds)
+
+            previous = None
+
+            for i in xrange(ds.length()):
+
+                if weights.value(i) <= 0:
+                    previous = None
+                    continue
+
+                px = xaxis.transform(xx.value(i), xu)
+                py = yaxis.transform(ds.value(i), yu)
+
+                if not finite(px) or not finite(py):
+                    previous = None
+                    continue
+
+                if previous is not None:
+
+                    x0, y0 = previous
+
+                    self.addSegment(x0, y0, px, py)
+
+                previous = (px, py)
+
+        self.surface = self.terrain[:]
+
+        self.rebuildVisible()
+
+    def addToSurface(self, projection):
+
+        left, top, right, bottom = self.bounds
+
+        cx, cy, x0, y0, x1, y1 = projection
+
+        rx = max(0.5, (x1-x0)/2.0)
+        ry = max(0.5, (y1-y0)/2.0)
+
+        start = max(left, int(math.ceil(x0)))
+        stop = min(right-1, int(math.floor(x1)))
+
+        # Approximate the crystal's collision envelope
+        # with an ellipse.
+
+        for px in xrange(start, stop+1):
+
+            f = (px-cx)/rx
+
+            if math.fabs(f) <= 1.0:
+
+                py = cy - ry*math.sqrt(1.0-f*f)
+
+                index = px-left
+
+                self.surface[index] = min(
+                    self.surface[index], py
+                )
+
+    def addVisibleCrystal(self, crystal):
+
+        left, top, right, bottom = self.bounds
+
+        p = crystal.project()
+
+        cx, cy, x0, y0, x1, y1 = p
+
+        for v in p:
+            if not finite(v):
+                return
+
+        if x1 < left or x0 > right:
+            return
+
+        if y1 < top or y0 > bottom:
+            return
+
+        size = max(x1-x0, y1-y0)
+
+        # Cache projected geometry. It only needs to
+        # be recalculated when the axes change.
+
+        path = None
+
+        if size >= 3.0:
+            path = crystal.makePath()
+
+        self.visible.append((p, path))
+
+        self.addToSurface(p)
+
+    def rebuildVisible(self):
+
+        self.visible = []
+        self.surface = self.terrain[:]
+
+        for crystal in self.settled:
+            self.addVisibleCrystal(crystal)
+
+    def settle(self, flake):
+
+        if len(self.settled) >= maxSettled:
+            return
+
+        crystal = SettledCrystal(flake)
+
+        self.settled.append(crystal)
+
+        self.addVisibleCrystal(crystal)
+
+    def tick(self):
+
+        if not self.enabled:
+            return
+
+        signature = self.getSignature()
+
+        if signature != self.signature:
+
+            self.rebuildTerrain()
+            self.signature = signature
+
+        if self.bounds is None:
+            return
+
+        if len(self.surface) == 0:
+            return
+
+        left, top, right, bottom = self.bounds
+
+        self.frame += 1
+
+        wind = 0.55 * math.sin(self.frame*0.009)
+
+        # Occasional gusts.
+
+        wind += 0.25 * math.sin(self.frame*0.027)
+
+        for i in xrange(snowRate):
+
+            if len(self.airborne) < maxFlakes:
+
+                self.airborne.append(
+                    Snowflake(left, right, top)
+                )
+
+        survivors = []
+
+        for flake in self.airborne:
+
+            flake.phase += 0.035
+            flake.angle += flake.spin
+
+            flake.px += wind + flake.drift * math.sin(
+                flake.phase
+            )
+
+            flake.py += flake.speed
+
+            if flake.px < left or flake.px >= right:
+                continue
+
+            index = int(flake.px)-left
+
+            ground = self.terrain[index]
+            surface = self.surface[index]
+
+            if flake.py + flake.radius >= surface:
+
+                depth = ground-surface
+
+                if depth < maxDepth:
+
+                    # Place the bottom of the crystal
+                    # exactly on the collision surface.
+
+                    flake.py = surface-flake.radius
+
+                    self.settle(flake)
+
+            else:
+
+                survivors.append(flake)
+
+        self.airborne = survivors
+
+        if self.frame % 15 == 0:
+
+            status.setText(
+                '%d settled crystals' % len(self.settled)
+            )
+
+        canvas.repaint()
+
+    def paintCrystal(self, g, path, size):
+
+        stroke = max(0.5, size*0.065)
+        stroke = min(stroke, 4.0)
+
+        g.setStroke(BasicStroke(
+            stroke+0.9,
+            BasicStroke.CAP_ROUND,
+            BasicStroke.JOIN_ROUND
+        ))
+
+        g.setColor(SHADOW)
+        g.draw(path)
+
+        g.setStroke(BasicStroke(
+            stroke,
+            BasicStroke.CAP_ROUND,
+            BasicStroke.JOIN_ROUND
+        ))
+
+        g.setColor(SNOW)
+        g.draw(path)
+
+    def paint(self, graphics):
+
+        if not self.enabled or self.bounds is None:
+            return
+
+        left, top, right, bottom = self.bounds
+
+        g = graphics.create()
+
+        g.clipRect(left, top, right-left, bottom-top)
+
+        g.setRenderingHint(
+            RenderingHints.KEY_ANTIALIASING,
+            RenderingHints.VALUE_ANTIALIAS_ON
+        )
+
+        # Draw the permanent snowpack.
+
+        for projection, path in self.visible:
+
+            cx, cy, x0, y0, x1, y1 = projection
+
+            size = max(x1-x0, y1-y0)
+
+            if path is None:
+
+                # Level of detail: distant crystals
+                # become tiny ice particles.
+
+                g.setColor(ICE)
+
+                g.fillOval(
+                    int(x0),
+                    int(y0),
+                    max(1, int(x1-x0)),
+                    max(1, int(y1-y0))
+                )
+
+            else:
+
+                self.paintCrystal(g, path, size)
+
+        # Draw falling snowflakes.
+
+        for flake in self.airborne:
+
+            path = Path2D.Double()
+
+            for x1, y1, x2, y2 in flake.getSegments():
+
+                path.moveTo(x1, y1)
+                path.lineTo(x2, y2)
+
+            self.paintCrystal(
+                g, path, flake.radius*2
+            )
+
+        g.dispose()
+
+    def clear(self):
+
+        self.airborne = []
+        self.settled = []
+        self.visible = []
+
+        self.surface = self.terrain[:]
+
+        status.setText('0 settled crystals')
+
+        canvas.repaint()
+
+
+scene = SnowScene()
+
+
+def paintSnow(g):
+    scene.paint(g)
+
+
+class SnowTimerListener(ActionListener):
+
+    def actionPerformed(self, event):
+        scene.tick()
+
+
+timer = Timer(33, SnowTimerListener())
+timer.setCoalesce(True)
+
+
+def stopSnow():
+
+    timer.stop()
+
+    scene.enabled = False
+    scene.clear()
+
+    controls.dispose()
+
+    canvas.repaint()
+
+
+class SnowControls(ActionListener):
+
+    def actionPerformed(self, event):
+
+        command = event.getActionCommand()
+
+        if command == 'Pause':
+
+            timer.stop()
+
+            pauseButton.setText('Resume')
+            pauseButton.setActionCommand('Resume')
+
+        elif command == 'Resume':
+
+            timer.start()
+
+            pauseButton.setText('Pause')
+            pauseButton.setActionCommand('Pause')
+
+        elif command == 'Clear':
+
+            scene.clear()
+
+        elif command == 'Stop':
+
+            stopSnow()
+
+
+class SnowWindowListener(WindowAdapter):
+
+    def windowClosing(self, event):
+        stopSnow()
+
+
+listener = SnowControls()
+
+pauseButton = JButton('Pause')
+clearButton = JButton('Clear')
+stopButton = JButton('Stop')
+
+status = JLabel('0 settled crystals')
+
+pauseButton.addActionListener(listener)
+clearButton.addActionListener(listener)
+stopButton.addActionListener(listener)
+
+panel = JPanel(FlowLayout())
+
+panel.add(pauseButton)
+panel.add(clearButton)
+panel.add(stopButton)
+panel.add(status)
+
+controls = JFrame('Let It Snow!')
+
+controls.setDefaultCloseOperation(
+    JFrame.DO_NOTHING_ON_CLOSE
+)
+
+controls.addWindowListener(SnowWindowListener())
+
+controls.getContentPane().add(panel)
+controls.pack()
+
+
+class StartSnow(Runnable):
+
+    def run(self):
+
+        addTopDecoration(dom.canvases[0], paintSnow)
+
+        controls.setLocationRelativeTo(canvas)
+        controls.setVisible(True)
+
+        timer.start()
+
+
+SwingUtilities.invokeLater(StartSnow())

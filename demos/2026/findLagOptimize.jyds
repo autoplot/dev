@@ -1,0 +1,70 @@
+from org.apache.commons.math.analysis import UnivariateRealFunction
+from org.apache.commons.math.optimization import GoalType
+from org.apache.commons.math.optimization.univariate import BrentOptimizer
+
+setScriptDescription('''Finds the lag in seconds between TS1 and TS2.  In 2026, this is a positive number, no more than
+60 seconds.  This searches for the offset using BrentOptimizer''')
+
+trs= [ 'orbit:ts2-roi-list:TS2_ROI_01189_1', '2026-06-01T19:37/19:47', '2026-04-11T00:22:00/00:24:30' ]
+tr= getParam( 'timerange', '2026-04-11T00:22:00/00:24:30', 'time interval to identify lag', { 'examples':trs } )
+
+def findLag(ds1, ds2, maxLag=60., tolerance=0.001):
+    
+    """
+    Find the time lag between two time series.
+
+    maxLag and tolerance are in seconds.
+    Returns a rank-0 QDataSet in units of seconds.
+
+    Positive lag means ds2 occurs later than ds1.
+    """
+    t1 = xtags(ds1)
+    t2 = xtags(ds2)
+
+    margin = dataset(maxLag,units=Units.seconds)
+    
+    #plot( 1, ds1 )
+    #plot( 2, ds2 )
+
+    # Use the same comparison interval for every evaluation.
+    ii = where( t1.ge(t2[0] + margin).and( t1.le( t2[-1] - margin ) ) )
+
+    if len(ii) < 2:
+        raise ValueError('Insufficient overlapping time range')
+
+    tt = t1[ii]
+    yy = ds1[ii]
+
+    class LagError(UnivariateRealFunction):
+
+        def value(self, lag):
+            shiftedTime = tt + dataset(lag, Units.seconds)
+
+            ff = findex(t2, shiftedTime)
+            matched = interpolate(ds2, ff)
+
+            residual = yy - matched
+
+            return mean(residual * residual).value()
+
+    optimizer = BrentOptimizer()
+    optimizer.setAbsoluteAccuracy(tolerance)
+    optimizer.setRelativeAccuracy(1.e-9)
+    optimizer.setMaximalIterationCount(100)
+
+    result = optimizer.optimize(
+        LagError(),
+        GoalType.MINIMIZE,
+        -maxLag,
+        maxLag
+    )
+
+    return dataset(result, Units.seconds)
+
+eph1= getDataSet( 'vap+das2server:https://space.physics.uiowa.edu/das/stream?dataset=Tracers/TRACERS-1/SPICE/GeomagCoords&interval=5',tr )
+eph2= getDataSet( 'vap+das2server:https://space.physics.uiowa.edu/das/stream?dataset=Tracers/TRACERS-2/SPICE/GeomagCoords&interval=5',tr )
+
+mlat1= unbundle(eph1,'MLAT')
+mlat2= unbundle(eph2,'MLAT')
+
+result= findLag( mlat2, mlat1 )
