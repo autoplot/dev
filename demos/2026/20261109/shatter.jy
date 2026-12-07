@@ -1,0 +1,199 @@
+
+from java.awt import Color, BasicStroke, RenderingHints
+from java.awt.image import BufferedImage
+from java.awt.geom import Path2D
+from java.awt.event import ActionListener
+from java.lang import System, Runnable
+from javax.swing import Timer, SwingUtilities
+from org.das2.graph import Painter
+
+import random
+import math
+
+setScriptTitle('Shatter Canvas')
+setScriptDescription('Break the canvas into falling shards of glass.')
+
+cellSize = getParam('cellSize', 65, 'Approximate shard size in pixels')
+gravity = getParam('gravity', 650, 'Gravity in pixels per second squared')
+duration = getParam('duration', 5.0, 'Animation duration in seconds')
+
+canvas = dom.getCanvases(0).getController().getDasCanvas()
+
+
+class Shard:
+
+    def __init__(self, points, width, height):
+
+        self.cx = sum([p[0] for p in points]) / 3.0
+        self.cy = sum([p[1] for p in points]) / 3.0
+
+        self.shape = Path2D.Double()
+        self.shape.moveTo(points[0][0], points[0][1])
+        self.shape.lineTo(points[1][0], points[1][1])
+        self.shape.lineTo(points[2][0], points[2][1])
+        self.shape.closePath()
+
+        # Initial velocity away from the impact point.
+        dx = self.cx - width * 0.5
+        dy = self.cy - height * 0.4
+
+        self.vx = dx * 0.7 + random.uniform(-100, 100)
+        self.vy = dy * 0.3 + random.uniform(-220, 20)
+
+        self.spin = random.uniform(-4.0, 4.0)
+        self.delay = math.sqrt(dx*dx + dy*dy) / 2500.0
+        self.opacity = random.uniform(0.15, 0.65)
+
+    def paint(self, g, image, elapsed):
+
+        t = max(0.0, elapsed - self.delay)
+
+        dx = self.vx * t
+        dy = self.vy * t + 0.5 * gravity * t * t
+
+        angle = self.spin * t
+
+        gg = g.create()
+
+        try:
+            gg.translate(dx, dy)
+            gg.rotate(angle, self.cx, self.cy)
+
+            # Paint only the pixels belonging to this shard.
+            gg.clip(self.shape)
+            gg.drawImage(image, 0, 0, None)
+
+            # Give the broken edges a glass-like highlight.
+            gg.setColor(Color(1.0, 1.0, 1.0, self.opacity))
+            gg.setStroke(BasicStroke(1.5))
+            gg.draw(self.shape)
+
+            gg.setColor(Color(0.0, 0.0, 0.0, 0.25))
+            gg.setStroke(BasicStroke(0.5))
+            gg.draw(self.shape)
+
+        finally:
+            gg.dispose()
+
+
+def makeShards(width, height):
+
+    nx = max(2, int(width / cellSize))
+    ny = max(2, int(height / cellSize))
+
+    sx = float(width) / nx
+    sy = float(height) / ny
+
+    # Create a jittered grid of vertices.
+    vertices = []
+
+    for j in xrange(ny + 1):
+
+        row = []
+
+        for i in xrange(nx + 1):
+
+            x = i * sx
+            y = j * sy
+
+            if i > 0 and i < nx:
+                x = x + random.uniform(-0.4, 0.4) * sx
+
+            if j > 0 and j < ny:
+                y = y + random.uniform(-0.4, 0.4) * sy
+
+            row.append((x, y))
+
+        vertices.append(row)
+
+    shards = []
+
+    # Split each quadrilateral into two triangles.
+    for j in xrange(ny):
+        for i in xrange(nx):
+
+            a = vertices[j][i]
+            b = vertices[j][i+1]
+            c = vertices[j+1][i+1]
+            d = vertices[j+1][i]
+
+            if random.random() < 0.5:
+                triangles = [(a, b, c), (a, c, d)]
+            else:
+                triangles = [(a, b, d), (b, c, d)]
+
+            for triangle in triangles:
+                shards.append(Shard(triangle, width, height))
+
+    return shards
+
+
+class ShatterAnimation(Painter, ActionListener):
+
+    def __init__(self, canvas):
+
+        self.canvas = canvas
+        self.width = canvas.getWidth()
+        self.height = canvas.getHeight()
+
+        # Capture the canvas before installing the decorator.
+        self.image = BufferedImage(
+            self.width, self.height,
+            BufferedImage.TYPE_INT_RGB)
+
+        g = self.image.createGraphics()
+        canvas.paint(g)
+        g.dispose()
+
+        self.shards = makeShards(self.width, self.height)
+
+        self.startTime = System.nanoTime()
+        self.elapsed = 0.0
+
+        self.timer = Timer(25, self)
+
+    def start(self):
+
+        self.canvas.addTopDecorator(self)
+        self.timer.start()
+        self.canvas.repaint()
+
+    def paint(self, g):
+
+        gg = g.create()
+
+        try:
+            gg.setRenderingHint(
+                RenderingHints.KEY_ANTIALIASING,
+                RenderingHints.VALUE_ANTIALIAS_ON)
+
+            # The original canvas is hidden behind the shards.
+            gg.setColor(Color(25, 25, 30))
+            gg.fillRect(0, 0, self.width, self.height)
+
+            for shard in self.shards:
+                shard.paint(gg, self.image, self.elapsed)
+
+        finally:
+            gg.dispose()
+
+    def actionPerformed(self, event):
+
+        self.elapsed = (
+            System.nanoTime() - self.startTime) / 1.0e9
+
+        if self.elapsed >= duration:
+            self.timer.stop()
+            self.canvas.removeTopDecorator(self)
+
+        self.canvas.repaint()
+
+
+class StartAnimation(Runnable):
+
+    def run(self):
+        animation = ShatterAnimation(canvas)
+        animation.start()
+
+
+SwingUtilities.invokeLater(StartAnimation())
