@@ -1,0 +1,14 @@
+from org.das2.util import FileUtil
+from org.autoplot.jythonsupport import StaticCodeAnalysis
+
+resourceURI= getParam( 'resourceURI', 'https://github.com/autoplot/dev/blob/master/rfe/sf/811/grandTest.jy', 'jython script to load' )
+ff= getFile(resourceURI)
+script= FileUtil.readFileToString(ff)
+
+result = StaticCodeAnalysis.analyze(script, True, None)
+
+for d in result.javaDiagnostics:
+    print 'Line', d.node.beginLine, ':', d.message
+
+if len(result.javaDiagnostics)>0:
+    raise Exception('found %d issues' % len(result.javaDiagnostics))
