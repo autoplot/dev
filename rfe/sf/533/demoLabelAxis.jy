@@ -1,7 +1,19 @@
-plot( [1,1,2,2,3,3] )
-from org.das2.graph import LabelAxis
-la= LabelAxis()
+from org.das2.graph import DasLabelAxis,DasAxis
 
-r= dom.plots[0].controller.dasPlot.dasRow
-c= dom.plots[0].controller.dasPlot.dasColumn
-dom.canvases[0].controller.dasCanvas.addComponent( la, r, c )
+mode= getParam('mode','ratiometric','nominal or ratiometric data',['ratiometric','nominal'])
+
+if mode=='ratiometric':
+    d= dataset([ 10., 17.8, 31.1, 56.2, 100.0, 178.0, 311.0, 562.0, 1000.0, 1780.0, 3110.0, 5620.0, 10000.0, 17800.0, 31100.0, 56200.0 ] )
+    d= dataset(d,label='Frequency (s!A-1!n)',units='Hz')
+else:
+    d= labelsDataset(['Nairobi','Paris','New York','Santiago','Tokyo'])
+
+reset()  # TODO: reset doesn't reset the axes.
+
+la= DasLabelAxis( d,DasAxis.LEFT )
+
+r= dom.plots[0].controller.dasPlot.row
+c= dom.plots[0].controller.dasPlot.column
+dom.canvases[0].controller.dasCanvas.add( la, r, c )
+
+dom.plots[0].controller.dasPlot.setYAxis( la )
