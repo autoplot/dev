@@ -1,0 +1,9 @@
+z= zeros(100)
+for _ in xrange(100000):
+    r= floor(randn(5)*30)+30
+    r2= where(r.ge(0).and(r.lt(100)))
+    r= r[r2]
+    z[r]= z[r]+1
+
+
+plot(z,yautoRangeHints='includeZero=T')
