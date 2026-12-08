@@ -1,0 +1,47 @@
+from java.lang import System
+from org.das2.util import ColorUtil
+
+N=100
+setLayoutOverplot(N)
+
+cmap= ColorUtil.getNamedColors()
+
+lock = dom.canvases[0].controller.dasCanvas.mutatorLock();
+lock.lock()
+
+cc= cmap.values()
+for i in xrange(N):
+    plot( i, 'vap+inline:x=randomSeed(%d)&accum(randn(10000)),accum(randn(10000))' % i )
+    dom.plotElements[i].style.color=cc[i]
+    
+lock.unlock()
+
+if URL(PWD).getProtocol()!='file':
+    raise Exception('must be run locally')
+    
+CWD= URL(PWD).path
+
+outf= open( CWD + 'renderStress.dat', 'w' )
+
+outf.write( '# process started at %s\n' % TimeUtil.now() )
+outf.write( '# iteration time(ms)\n')
+t0= System.currentTimeMillis()
+
+bind( dom.plots[0].xaxis, 'scale', dom.plots[0].yaxis, 'scale' )
+
+for k in xrange(100):
+    xr= dom.plots[0].xaxis.range.rescale(0.01,0.99)
+    yr= dom.plots[0].yaxis.range.rescale(0.01,0.99)
+    t1= System.currentTimeMillis()
+    lock = dom.canvases[0].controller.dasCanvas.mutatorLock();
+    lock.lock()
+    try:
+        dom.plots[0].xaxis.range= xr
+        dom.plots[0].yaxis.range= yr
+    finally:
+        lock.unlock()
+    writeToPng( CWD + 'out/%05d.png' % k)
+    outf.write( '%5d %d\n' % ( k, System.currentTimeMillis()-t1 ) )
+
+outf.write('# total process time: %.1fs\n' % ( ( System.currentTimeMillis()-t0 )/1000.) )
+outf.close()
