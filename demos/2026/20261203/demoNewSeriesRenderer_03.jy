@@ -1,4 +1,4 @@
-from org.das2.graph import GraphUtil
+
 from java.lang import Double
 
 N= getParam( 'N', 1000, 'Number of nodes', { 'min':100, 'max':10000 } )
@@ -20,30 +20,40 @@ tris= triangulate(x,y)
 dsb= DataSetBuilder(2,100,3)
 
 def shrinkTriangle(t):
-    midx= ( x[t[0]] + x[t[1]] + x[t[2]] ) / 3
-    midy= ( y[t[0]] + y[t[1]] + y[t[2]] ) / 3
-    xx0= ( 4 * x[t[0]] + midx ) / 5
-    xx1= ( 4 * x[t[1]] + midx ) / 5
-    xx2= ( 4 * x[t[2]] + midx ) / 5
-    yy0= ( 4 * y[t[0]] + midy ) / 5
-    yy1= ( 4 * y[t[1]] + midy ) / 5
-    yy2= ( 4 * y[t[2]] + midy ) / 5
+    t0= t[0]
+    t1= t[1]
+    t2= t[2]
+    midx= ( x[t0] + x[t1] + x[t2] ) / 3
+    midy= ( y[t0] + y[t1] + y[t2] ) / 3
+    xx0= ( 4 * x[t0] + midx ) / 5
+    xx1= ( 4 * x[t1] + midx ) / 5
+    xx2= ( 4 * x[t2] + midx ) / 5
+    yy0= ( 4 * y[t0] + midy ) / 5
+    yy1= ( 4 * y[t1] + midy ) / 5
+    yy2= ( 4 * y[t2] + midy ) / 5
+    #xx0= x[t0]
+    #xx1= x[t1]
+    #xx2= x[t2]
+    #yy0= y[t0]
+    #yy1= y[t1]
+    #yy2= y[t2]
     return [xx0,xx1,xx2], [yy0,yy1,yy2]
 
 def length( x1, y1, x2, y2 ):
     return sqrt( (x2-x1)**2 + (y2-y1)**2 )
-    
+
 for t in tris:
     xy= shrinkTriangle(t)
+    
     l= length( xy[0][0], xy[1][0],xy[0][1], xy[1][1] )
     l= min( l, length( xy[0][0], xy[1][0],xy[0][2], xy[1][2] ) )
     l= min( l, length( xy[0][1], xy[1][1],xy[0][2], xy[1][2] ) )
     
-    if l>2 and l<60:
+    if l>1 and l<60:
         dsb.nextRecord( [ xy[0][0], xy[1][0], colors[t[0]] ] )
-        dsb.nextRecord( [ xy[0][1], xy[1][1], colors[t[2]] ] )
+        dsb.nextRecord( [ xy[0][1], xy[1][1], colors[t[1]] ] )
         dsb.nextRecord( [ xy[0][2], xy[1][2], colors[t[2]] ] )
         dsb.nextRecord( [ xy[0][0], xy[1][0], colors[t[0]] ] )
-        dsb.nextRecord( [ xy[0][2], xy[1][2], Double.NaN ] )
+        dsb.nextRecord( [ xy[0][0], xy[1][0], Double.NaN ] )
 
 plot( dsb.getDataSet(), symbol='none', lineStyle='solid' )
