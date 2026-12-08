@@ -1,8 +1,18 @@
 from org.das2.graph import LookupAxis
 
-Bm= getDataSet('https://emfisis.physics.uiowa.edu/Flight/RBSP-A/LANL/MagEphem/2014/rbspa_def_MagEphem_OP77Q_20140109_v1.0.0.h5?Bm[:,0]')
-R= getDataSet('https://emfisis.physics.uiowa.edu/Flight/RBSP-A/LANL/MagEphem/2014/rbspa_def_MagEphem_OP77Q_20140109_v1.0.0.h5?Rgse')
+Bm= getDataSet('https://space.physics.uiowa.edu/emfisis/Flight/RBSP-A/L3/2013/03/03/rbsp-a_magnetometer_1sec-gei_emfisis-L3_20130303_v1.3.3.cdf?Mag')
+Bm= magnitude(Bm)
+
+T= xtags(Bm)
+r= where( within( T, '2013-03-03T06:00/08:00' ) )
+Bm= Bm[r]
+
+R= getDataSet('https://space.physics.uiowa.edu/emfisis/Flight/RBSP-A/L3/2013/03/03/rbsp-a_magnetometer_1sec-gei_emfisis-L3_20130303_v1.3.3.cdf?coordinates')
 R= magnitude(R)
+
+T= xtags(R)
+r= where( within( T, '2013-03-03T06:00/08:00' ) )
+R= R[r]
 
 plot( Bm )
 plot( 1, R )
