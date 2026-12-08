@@ -6,7 +6,7 @@ it can be restored later.  But when it has a converter,
 it should not be registered.''')
 
 a0= annotation(0,text='one')
-a1= annotation(1,text='two',anchorOffset='1em,4em')
+a1= annotation(1,text='eno',anchorOffset='1em,4em')
 
 class ReverseBC( Converter ):
     def convertForward( self, c ):
@@ -17,3 +17,5 @@ class ReverseBC( Converter ):
         return c[::-1]
         
 bind( a0, 'text', a1, 'text', ReverseBC() )
+
+print len(dom.bindings)
