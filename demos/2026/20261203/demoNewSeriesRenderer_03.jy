@@ -1,13 +1,13 @@
 from org.das2.graph import GraphUtil
 from java.lang import Double
 
-N= getParam( 'N', 10000, 'Number of nodes', { 'min':100, 'max':10000 } )
+N= getParam( 'N', 1000, 'Number of nodes', { 'min':100, 'max':10000 } )
 
-img= getDataSet( 'https://autoplot.org/data/image/Capture_00159.jpg' )
-#img= getDataSet( 'https://autoplot.org/Logo96.png' )
+#img= getDataSet( 'https://autoplot.org/data/image/Capture_00159.jpg' )
+img= getDataSet( 'https://autoplot.org/Logo96.png' )
 
-x= randu(20000) * img.length()
-y= randu(20000) * img.length(0)
+x= randu(N) * img.length()
+y= randu(N) * img.length(0)
 
 rr= interpolate( img[:,:,0], x, y )
 gg= interpolate( img[:,:,1], x, y )
