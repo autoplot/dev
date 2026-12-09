@@ -1,0 +1,35 @@
+
+# Lightweight PNGWalk performance test
+# Autoplot Jython 2.2
+
+from java.lang import Math
+
+setScriptTitle('PNGWalk Performance Test')
+setScriptDescription('Animated Lissajous figure for testing PNGWalk.')
+
+frame = getParam('frame', 0,
+    'Animation frame number')
+
+n = 400
+x = zeros(n)
+y = zeros(n)
+
+phase = frame * 0.025
+
+for i in xrange(n):
+    t = 2 * Math.PI * i / (n - 1)
+    x[i] = Math.sin(3 * t + phase)
+    y[i] = Math.sin(4 * t + phase * 0.7)
+
+# Plot the curve
+p,_= plot(x, y)
+
+# Keep axes fixed to avoid changing the plot geometry
+p.xaxis.range=datumRange([-1.2, 1.2])
+p.yaxis.range=datumRange([-1.2, 1.2])
+
+# Show the frame number
+p.title= 'PNGWalk Test - Frame %05d' % frame
+
+# Optional: write an individual frame
+# writeToPng('/tmp/pngwalk/frame_%05d.png' % frame)
