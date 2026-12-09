@@ -20,7 +20,7 @@ def getETag( ):
     
     print '%5.1f: ETag: %s' % ( time.time()-t0, m.get('ETag')[0] )
     
-for i in xrange(60):
+for _ in xrange(60):
     getETag();
     sleep(5000)
     

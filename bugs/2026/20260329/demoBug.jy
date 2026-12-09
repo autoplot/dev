@@ -1,0 +1,12 @@
+from org.das2.util import StringTools
+
+line = '''2002-04-09T12:57:33.7780Z, 2002-04-09T13:16:47.8750Z, "    ", "good, almost completely stable"'''
+
+fields= StringTools.lineSplit(line,',')
+for f in fields:
+    print '>>'+f+'<<'
+stop
+Comment= getDataSet('vap+hapi:http://localhost:8280/HapiServer/hapi?id=C4_CQ_ASP_CAVEATS&parameters=time_tags,time_tags_stop,Comment&timerange=2001/2009')
+for c in Comment:
+    print c
+    

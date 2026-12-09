@@ -2,6 +2,8 @@ from java.util import Random
 from java.lang.Double import NaN
 from math import sqrt
 
+setScriptDescription('Draw a stone path')
+
 # Parameters
 size = getParam( 'size', 200.0, 'number of units across' )
 spacing = getParam( 'spacing', 35.0, 'approximate spacing between stones' )
