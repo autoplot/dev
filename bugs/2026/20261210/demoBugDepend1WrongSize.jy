@@ -1,3 +1,5 @@
+setScriptDescription('It took too long to figure out I had assigned a DEPEND_1 of the wrong size.')
+
 fft_size=1024
 fft_size_half=511
 
