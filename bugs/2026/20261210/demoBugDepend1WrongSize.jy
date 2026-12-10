@@ -1,0 +1,9 @@
+fft_size=1024
+fft_size_half=511
+
+offsets= linspace(0,1,fft_size)
+
+resultx= zeros( 10, fft_size_half )
+resultx.putProperty(QDataSet.DEPEND_1,offsets)
+
+#plot(resultx)
