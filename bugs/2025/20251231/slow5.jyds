@@ -1,26 +1,22 @@
 setScriptTitle('Plasma Spectrogram with Progress Monitor')
 setScriptDescription('''Dynamically synthesizes a plasma spectrogram for any requested timerange,
     evaluating physics as a function of absolute Unix epoch time so features stay
-    anchored in time when panning or zooming.''')
+    anchored in time when panning or zooming.  (Written by Google AI, with corrections)''')
 
 import math
 from org.das2.datum import Units, DatumRangeUtil
 
 # 1. Define 'timerange' parameter to automatically enable Time Series Browse in Autoplot
 timerange = getParam('timerange', '2026-12-10T00:00:00Z/2026-12-10T04:00:00Z', 'Time range to generate')
-n_steps = getParam('n_steps', 3600, 'Target number of time steps across the requested timerange')
 n_channels = getParam('n_channels', 64, 'Number of logarithmic energy channels')
 
 # 2. Parse the requested timerange and compute dynamic cadence
 dr = DatumRangeUtil.parseTimeRange(timerange)
 t_start = dr.min()
 t_end = dr.max()
-duration_sec = dr.width().doubleValue(Units.seconds)
+duration_sec = datum('1s')
 
-# Guard against zero-width ranges and ensure at least 2 points
-if duration_sec <= 0.0:
-    duration_sec = 60.0
-    t_end = t_start.add(Units.seconds.createDatum(duration_sec))
+n_steps= int(dr.width()/duration_sec)
 
 cadence_sec = duration_sec / float(max(n_steps - 1, 1))
 
@@ -56,7 +52,7 @@ for i in xrange(n_steps):
         monitor.finished()
         raise Exception('Time series calculation cancelled by user.')
         
-    if i % 100 == 0:
+    if i % 10 == 0:
         monitor.setTaskProgress(i)
         pct = int((float(i) / n_steps) * 100)
         monitor.setProgressMessage('Computing %s (%d%%)...' % (str(dr), pct))
@@ -95,7 +91,7 @@ monitor.finished()
 
 # 7. Link coordinates and metadata
 result = link(times, energies, flux)
-result.putProperty(QDataSet.TITLE, 'Synthetic TSB Plasma Spectrogram (Cadence: %.2f s)' % cadence_sec)
+result.putProperty(QDataSet.TITLE, 'Synthetic Plasma Spectrogram' )
 result.putProperty(QDataSet.LABEL, 'Differential Flux')
 result.putProperty(QDataSet.UNITS, Units.lookupUnits('cm^-2 s^-1 sr^-1 eV^-1'))
 result.putProperty(QDataSet.SCALE_TYPE, 'log')
