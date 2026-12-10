@@ -62,7 +62,7 @@ for i in xrange(n_steps):
         monitor.setProgressMessage('Computing %s (%d%%)...' % (str(dr), pct))
         
     # Absolute seconds since 1970-01-01T00:00:00Z
-    epoch_sec = (times[i] * 1e-6)
+    epoch_sec = datum(times[i] - datum('1970-01-01T00:00Z') ).doubleValue(Units.seconds)
     
     # Position within the current 6-hour solar wind cycle
     cycle_sec = (epoch_sec - shock_offset_sec) % shock_period_sec
