@@ -1,0 +1,101 @@
+setScriptTitle('Plasma Spectrogram with Progress Monitor')
+setScriptDescription('''Dynamically synthesizes a plasma spectrogram for any requested timerange,
+    evaluating physics as a function of absolute Unix epoch time so features stay
+    anchored in time when panning or zooming.''')
+
+import math
+from org.das2.datum import Units, DatumRangeUtil
+
+# 1. Define 'timerange' parameter to automatically enable Time Series Browse in Autoplot
+timerange = getParam('timerange', '2026-12-10T00:00:00Z/2026-12-10T04:00:00Z', 'Time range to generate')
+n_steps = getParam('n_steps', 3600, 'Target number of time steps across the requested timerange')
+n_channels = getParam('n_channels', 64, 'Number of logarithmic energy channels')
+
+# 2. Parse the requested timerange and compute dynamic cadence
+dr = DatumRangeUtil.parseTimeRange(timerange)
+t_start = dr.min()
+t_end = dr.max()
+duration_sec = dr.width().doubleValue(Units.seconds)
+
+# Guard against zero-width ranges and ensure at least 2 points
+if duration_sec <= 0.0:
+    duration_sec = 60.0
+    t_end = t_start.add(Units.seconds.createDatum(duration_sec))
+
+cadence_sec = duration_sec / float(max(n_steps - 1, 1))
+
+# 3. Initialize the ProgressMonitor
+monitor.setTaskSize(n_steps)
+monitor.started()
+monitor.setProgressMessage('Generating grid for %s...' % str(dr))
+
+# 4. Generate native us2000 time tags spanning [t_start, t_end]
+# Using linspace on the double values of t_start and t_end guarantees exact alignment with the requested range
+t0_us = t_start.doubleValue(Units.us2000)
+t1_us = t_end.doubleValue(Units.us2000)
+times = linspace(t0_us, t1_us, n_steps)
+times.putProperty(QDataSet.UNITS, Units.us2000)
+times.putProperty(QDataSet.LABEL, 'UTC Time')
+
+# Energy channels from 10 eV to 10 keV
+energies = logspace(10.0, 10000.0, n_channels)
+energies.putProperty(QDataSet.UNITS, Units.eV)
+energies.putProperty(QDataSet.LABEL, 'Energy (eV)')
+energies.putProperty(QDataSet.SCALE_TYPE, 'log')
+
+flux = zeros(n_steps, n_channels)
+log_e = [math.log10(energies[j]) for j in xrange(n_channels)]
+
+# 5. Compute time series using absolute epoch seconds so features remain stationary when panning/zooming
+# Anchor a recurring interplanetary shock every 6 hours (21600 s) on the UTC clock
+shock_period_sec = 21600.0
+shock_offset_sec = 5760.0  # Occurs at 01:36, 07:36, 13:36, 19:36 UTC
+
+for i in xrange(n_steps):
+    if monitor.isCancelled():
+        monitor.finished()
+        raise Exception('Time series calculation cancelled by user.')
+        
+    if i % 100 == 0:
+        monitor.setTaskProgress(i)
+        pct = int((float(i) / n_steps) * 100)
+        monitor.setProgressMessage('Computing %s (%d%%)...' % (str(dr), pct))
+        
+    # Absolute seconds since 1970-01-01T00:00:00Z
+    epoch_sec = (times[i] * 1e-6)
+    
+    # Position within the current 6-hour solar wind cycle
+    cycle_sec = (epoch_sec - shock_offset_sec) % shock_period_sec
+    
+    # Define a 2-hour magnetosheath/shock interval inside each 6-hour cycle
+    if cycle_sec < 7200.0:
+        # Post-shock heated plasma with damped ringing in the first 15 minutes
+        ringing = 0.25 * math.exp(-cycle_sec / 900.0) * math.cos(2.0 * math.pi * cycle_sec / 45.0)
+        beam_center = 3.35 + ringing + 0.12 * math.sin(2.0 * math.pi * epoch_sec / 180.0)
+        beam_width = 0.35
+        base_amp = 6.5e5
+    else:
+        # Quiet upstream solar wind beam around ~800 eV
+        beam_center = 2.9 + 0.08 * math.sin(2.0 * math.pi * epoch_sec / 300.0)
+        beam_width = 0.18
+        base_amp = 1.0e5
+
+    for j in xrange(n_channels):
+        le = log_e[j]
+        core = 2.0e4 * math.pow(10.0, -1.2 * (le - 1.0))
+        beam = base_amp * math.exp(-0.5 * ((le - beam_center) / beam_width) ** 2)
+        # Deterministic wave texture tied to absolute epoch time
+        ripple = 1.0 + 0.15 * math.sin(epoch_sec * 0.19 + j * 0.71)
+        flux[i, j] = (core + beam) * ripple
+
+# 6. Finalize monitor
+monitor.setTaskProgress(n_steps)
+monitor.setProgressMessage('Rendering spectrogram...')
+monitor.finished()
+
+# 7. Link coordinates and metadata
+result = link(times, energies, flux)
+result.putProperty(QDataSet.TITLE, 'Synthetic TSB Plasma Spectrogram (Cadence: %.2f s)' % cadence_sec)
+result.putProperty(QDataSet.LABEL, 'Differential Flux')
+result.putProperty(QDataSet.UNITS, Units.lookupUnits('cm^-2 s^-1 sr^-1 eV^-1'))
+result.putProperty(QDataSet.SCALE_TYPE, 'log')
