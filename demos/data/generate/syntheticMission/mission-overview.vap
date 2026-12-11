@@ -285,7 +285,7 @@
                             type="enum:org.das2.graph.LegendPosition" value="NE"/>
                         <property name="rowId" type="String" value=""/>
                         <property default="" name="ticksURI"
-                            type="String" value="file:/home/jbf/ct/autoplot/git/dev/demos/data/generate/syntheticMission/ephemeris.jyds?timerange=2026-01-01+16:00+to+16:30"/>
+                            type="String" value="%{PWD}ephemeris.jyds?timerange=2026-01-01+16:00+to+16:30"/>
                         <property default="" name="title" type="String" value="Synthetic Electron Flux"/>
                         <property name="visible" type="Boolean" value="true"/>
                         <property name="xaxis" type="DomNode">

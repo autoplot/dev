@@ -1,0 +1,3 @@
+setScriptDescription('Jython script which loads the .vap so that it can be used in the AutoplotServlet')
+tr= getParam('timerange','2026-01-01T13:33/13:48','Timerange to view')
+load(PWD+'mission-overview.vap?timerange='+tr)
