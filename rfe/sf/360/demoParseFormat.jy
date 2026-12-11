@@ -1,0 +1,19 @@
+from java.util import HashSet
+from org.python.core.parser import parse
+from org.autoplot.jythonsupport import JythonAstFormatter,JythonUtil
+
+setScriptTitle('Demo Jython Parse/Format')
+setScriptDescription('''Demo internal code which is public to script, which can parse and
+format Jython code.''')
+
+script='''
+a=3
+b=4
+c=5
+print a+b
+'''
+
+n = parse(script, "exec")
+bb= n.body
+bb= JythonUtil.simplifyScriptToGetParams2026(bb,HashSet(),0)
+print JythonAstFormatter.format(bb,0)

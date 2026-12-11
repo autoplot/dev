@@ -1,0 +1,6 @@
+from java.io import File
+
+fl1= getParam( 'timerange', '2026-12-11', 'Time Range limited to 7 days', { 'maxWidth':'P7D', 'minWidth':'P1D' } )
+
+print fl1
+

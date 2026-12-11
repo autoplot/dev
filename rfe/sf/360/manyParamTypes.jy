@@ -1,0 +1,116 @@
+# Synthetic wave observatory: demonstrate getParam types and constraints.
+from java.lang import Math, Thread
+from java.net import URI
+from java.io import File
+from org.das2.datum import Units
+from org.das2.qds import QDataSet
+
+setScriptTitle('Synthetic Wave Observatory')
+setScriptLabel('Wave Observatory')
+setScriptDescription('''<p>Explore a synthetic wave spectrogram. Change the wave
+family, harmonics, drift, interference and observing station to see how the
+spectrum changes. All measurements are simulated.</p>
+<p>The resource URI and file name are metadata examples only: no external
+resource is read or written.</p>''')
+
+# Keep declarations together so Autoplot can discover the controls.
+interference = getParam('interference', 'T', 'Show wave interference', ['T','F'])
+harmonics = getParam('harmonics', 3, 'Number of harmonics', [1,2,3,4])
+bursts = getParam('bursts', 4, 'Number of transient bursts')
+width = getParam('width', 0.15, 'Relative spectral width', [0.05,0.15,0.30])
+drift = getParam('drift', 2.0, 'Frequency drift (octaves)', {'min':-4.0,'max':4.0})
+family = getParam('family', 'chorus', 'Wave family', ['chorus','hiss','whistler'])
+tr = getParam('timerange', '2026-12-07', 'Day to simulate', {'format':'$Y-$m-$d'})
+resourceURI = getParam('resourceURI', 'https://autoplot.org/', 'Reference URI (metadata only)')
+station = getParam('station', 1, 'Observing station', {'values':[1,2], 'labels':['Northern station','Southern station']})
+noise = getParam('noise', 1, 'Include background fluctuations', [1,0])
+resolution = getParam('resolution', 480, 'Number of time samples', {'min':64,'max':1200})
+baseFrequency = getParam('baseFrequency', 300.0, 'Base frequency (Hz)', {'min':50.0,'max':1000.0,'examples':[100.0,300.0,600.0]})
+stationCode = getParam('stationCode', 'OBS-01', 'Station identifier', {'regex':'OBS-[0-9]{2}'})
+productName = getParam('productName', 'waves.cdf', 'Example product name (not written)', {'glob':'*.cdf'})
+caption = getParam('caption', 'Wave activity', 'Plot title', {'examples':['Wave activity','Chorus survey','Synthetic spectrum']})
+reference = getParam('reference', URI('https://autoplot.org/'), 'Typed URI example (metadata only)')
+outputFile = getParam('outputFile', File('waves.cdf'), 'Typed File example (not written)', {'glob':'*.cdf'})
+delay = getParam('delay', 5, 'Progress demonstration delay (ms per sample)', {'min':0,'max':20})
+
+# Bound the work independently of the generated GUI.
+if resolution < 64 or resolution > 1200 or bursts < 0 or bursts > 30:
+    raise ValueError('resolution must be 64-1200 and bursts must be 0-30')
+if baseFrequency < 50 or baseFrequency > 1000 or abs(drift) > 4 or delay < 0 or delay > 20:
+    raise ValueError('Frequency, drift or delay outside supported bounds')
+
+# Time and frequency coordinates. Frequency bins are logarithmically spaced.
+interval = datumRange(tr)
+start = interval.min().doubleValue(Units.us2000)
+stop = interval.max().doubleValue(Units.us2000)
+nt = resolution
+nf = 144
+times = linspace(start, stop, nt)
+times.putProperty(QDataSet.UNITS, Units.us2000)
+frequencies = zeros(nf)
+for j in xrange(nf):
+    frequencies[j] = 30.0 * Math.pow(1000.0, j / float(nf-1))
+frequencies.putProperty(QDataSet.UNITS, Units.hertz)
+frequencies.putProperty(QDataSet.SCALE_TYPE, 'log')
+frequencies.putProperty(QDataSet.LABEL, 'Frequency')
+power = zeros(nt,nf)
+
+# The date changes the phase, but repeated requests are reproducible.
+phase = (start / 86400000000.0 % 31.0) * 0.19 + station * 1.7
+log2 = Math.log(2.0)
+monitor.setTaskSize(nt)
+monitor.started()
+try:
+    for i in xrange(nt):
+        if monitor.isCancelled():
+            raise RuntimeError('Simulation cancelled')
+        u = i / float(nt-1)
+        center = baseFrequency * Math.pow(2.0, drift * (u-0.5))
+        center = center * (1.0 + 0.25 * Math.sin(18.0*u+phase))
+        if family == 'chorus':
+            center = center * Math.pow(2.0, 0.8*((u*12.0)%1.0))
+        elif family == 'whistler':
+            center = center * Math.pow(2.0, -1.5*((u*8.0)%1.0))
+        spectralWidth = width
+        if family == 'hiss':
+            spectralWidth = width * 3.0
+        for j in xrange(nf):
+            frequency = frequencies.value(j)
+            value = 0.002
+            if noise == 1:
+                value = value + 0.012 * (1.0 + Math.sin(i*12.9898+j*78.233+phase))
+            for h in xrange(1,harmonics+1):
+                distance = Math.log(frequency/(center*h))/log2
+                band = Math.exp(-0.5*(distance/spectralWidth)**2)/h
+                if interference == 'T':
+                    band = band * (0.15+0.85*Math.cos(35*u+distance*8+phase)**2)
+                value = value + band
+            for b in xrange(bursts):
+                burstTime = (b+1.0)/(bursts+1.0)
+                burstFrequency = baseFrequency*(2.0+b%4)
+                dt = (u-burstTime)/0.012
+                df = Math.log(frequency/burstFrequency)/log2/0.7
+                value = value + 0.8*Math.exp(-0.5*(dt*dt+df*df))
+            power[i,j] = value
+        monitor.setTaskProgress(i+1)
+        monitor.setProgressMessage('Computing spectrum: %d of %d' % (i+1,nt))
+        if delay > 0:
+            Thread.sleep(delay)
+finally:
+    monitor.finished()
+
+power.putProperty(QDataSet.DEPEND_0, times)
+power.putProperty(QDataSet.DEPEND_1, frequencies)
+power.putProperty(QDataSet.SCALE_TYPE, 'log')
+power.putProperty(QDataSet.LABEL, 'Relative wave power')
+plot(0, power, renderType='spectrogram', title='%s | %s | %s' % (caption, stationCode, family), yrange=[30,30000], ylog=True, zlog=True, zrange=[0.002,3.0])
+
+# Console output makes it easy to verify parameter serialization.
+print 'Interference:', interference, type(interference)
+print 'Noise:', noise, type(noise)
+print 'Station:', station, type(station)
+print 'Time range:', tr
+print 'Resource URI:', resourceURI
+print 'Reference:', reference
+print 'Product name:', productName
+print 'Output file (not written):', outputFile

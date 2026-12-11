@@ -1,0 +1,2 @@
+bvalues= range(10)
+p2= getParam('p2',2,'b values',bvalues)

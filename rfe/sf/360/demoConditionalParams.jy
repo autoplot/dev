@@ -1,0 +1,15 @@
+from java.io import File
+
+suites= [1,2,3]
+suite= getParam( 'suite', suites[0],'suite number',suites)
+
+if suite==1:
+    p1= getParam('p1','a')
+elif suite==2:
+    values= findgen(10)
+    p1= getParam('p1','a')
+    p2= getParam('p2','b','b values',values)
+elif suite==3:
+    p3= getParam('p3','a')
+    p4= getParam('p4','b')
+    
