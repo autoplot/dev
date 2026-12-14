@@ -14,8 +14,8 @@ T= xtags(R)
 r= where( within( T, '2013-03-03T06:00/08:00' ) )
 R= R[r]
 
-plot( Bm )
-plot( 1, R )
+plot( Bm, title='' )
+plot( 1, R, title='' )
 
 dp= dom.plots[0].controller.dasPlot
 l= LookupAxis( dom.plots[0].xaxis.controller.dasAxis )
