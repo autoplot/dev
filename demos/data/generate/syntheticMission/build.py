@@ -49,3 +49,7 @@ write('regions', 'Synthetic Cusp Regions',
 write('events', 'Synthetic Cusp Events',
       'Nominal scientific event intervals for each orbit intersecting the requested time range.',
       '', '', 'result=events(tr,seed,0)')
+write('msc', 'Synthetic Plasma Waveform Instrument',
+      'Synchronized electric and magnetic waveform packets at 2048 samples/s.<br>MSC-inspired magnetic measurements with a complementary synthetic electric sensor.',
+      "stride=getParam('stride',1,'Keep every Nth waveform packet (no averaging)',{'min':1})\n" + "product=getParam('product','B','Waveform product',['B','E','EB','Bx','By','Bz','Ex','Ey','Ez'])\n",
+      check_stride, 'result=msc(tr,seed,stride,product)')
