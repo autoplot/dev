@@ -13,6 +13,7 @@ tr=datumRange(tr)
 # Shared model source; build.py embeds this in each standalone reader.
 from java.lang import Math, Boolean
 from java.util import Random
+from org.das2 import CancelledOperationException
 from org.das2.datum import Units
 from org.das2.qds import DDataSet, QDataSet
 
@@ -84,6 +85,7 @@ def clock(rate,stride,tr,limit):
     tt=axis(n,'Epoch',Units.us2000)
     tt.putProperty(QDataSet.MONOTONIC,Boolean.TRUE)
     for i in xrange(n):
+        if monitor.isCancelled(): raise CancelledOperationException()
         tt.putValue(i,epoch+(first+i)*stride*1.e6/rate)
     return tt,first,n
 
@@ -101,8 +103,10 @@ def plasma(species,rank,tr,seed,stride,ne,na):
     for j in xrange(ne): ee.putValue(j,10.*Math.pow(3000.,j/float(ne-1)))
     if rank==3: d=DDataSet.createRank3(n,ne,na)
     else: d=DDataSet.createRank2(n,ne)
+    monitor.setTaskSize(n)
     for i in xrange(n):
-        if monitor.isCancelled(): raise Exception('Cancelled')
+        if monitor.isCancelled(): raise CancelledOperationException()
+        monitor.setTaskProgress(i)
         tick=(first+i)*stride; t=float(tick)
         p,c,patch,amp,temp,f,phase=environment(t,seed)
         hot=1.-step((p-250.)/15.)
@@ -151,8 +155,10 @@ def magnetometer(tr,seed,stride,product):
     tt,first,n=clock(16.,stride,tr,2000000)
     if product=='Bmag' or product=='Cusp_Index': d=DDataSet.createRank1(n)
     else: d=DDataSet.createRank2(n,3)
+    monitor.setTaskSize(n)
     for i in xrange(n):
-        if monitor.isCancelled(): raise Exception('Cancelled')
+        if monitor.isCancelled(): raise CancelledOperationException()
+        monitor.setTaskProgress(i)
         tick=(first+i)*stride; t=tick/16.
         p,c,patch,amp,temp,f,phase=environment(t,seed)
         theta=2.*PI*(t%PERIOD)/PERIOD
@@ -193,8 +199,10 @@ def ephemeris(tr,seed,stride,product):
     if product=='Ephemeris': d=DDataSet.createRank2(n,4)
     elif product=='Position': d=DDataSet.createRank2(n,3)
     else: d=DDataSet.createRank1(n)
+    monitor.setTaskSize(n)
     for i in xrange(n):
-        if monitor.isCancelled(): raise Exception('Cancelled')
+        if monitor.isCancelled(): raise CancelledOperationException()
+        monitor.setTaskProgress(i)
         t=float((first+i)*stride); theta=2.*PI*(t%PERIOD)/PERIOD+1.0
         inc=85.*PI/180.; radius=6871.
         x=radius*Math.cos(theta); y=radius*Math.sin(theta)*Math.cos(inc); z=radius*Math.sin(theta)*Math.sin(inc)
@@ -243,7 +251,10 @@ def events(tr,seed,regions):
     rows=EVENTS
     if regions: rows=REGIONS
     result=None
+    monitor.setTaskSize(last-first+1)
     for o in xrange(int(first),int(last+1)):
+        if monitor.isCancelled(): raise CancelledOperationException()
+        monitor.setTaskProgress(o-first)
         shift,amp,temp,phase=orbitModel(o,seed)
         for lo,hi,color,label in rows:
             l=o*PERIOD+lo+shift; h=o*PERIOD+hi+shift
@@ -251,9 +262,13 @@ def events(tr,seed,regions):
                 if lo==0: l=o*PERIOD
                 if hi==5400: h=(o+1)*PERIOD
             if l<b and h>a:
-                r=datumRange([Units.us2000.createDatum(epoch+l*1.e6),Units.us2000.createDatum(epoch+h*1.e6)])
+                r=datumRange(Units.us2000.createDatum(epoch+l*1.e6),Units.us2000.createDatum(epoch+h*1.e6))
                 result=createEvent(result,r,color,label)
     if result is None: result=DDataSet.createRank2(0,4)
     return result
 
-result=events(tr,seed,1)
+monitor.started()
+try:
+    result=events(tr,seed,1)
+finally:
+    monitor.finished()

@@ -15,7 +15,9 @@ na=getParam('nAngle',19,'Pitch angle channels',{'min':2})
 def write(name, title, description, params, validation, body):
     header = "setScriptTitle(%r)\nsetScriptDescription('''\n<html>\n%s\n</html>\n''')\n\n" % (title, description)
     text = (header + base + params + '\n' + validation
-            + 'tr=datumRange(tr)\n\n' + common + '\n' + body + '\n')
+            + 'tr=datumRange(tr)\n\n' + common + '\n'
+            + 'monitor.started()\ntry:\n    ' + body
+            + '\nfinally:\n    monitor.finished()\n')
     (p / (name + '.jyds')).write_text(text)
 
 
