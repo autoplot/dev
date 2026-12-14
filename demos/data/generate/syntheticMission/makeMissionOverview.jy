@@ -1,0 +1,38 @@
+# Run in Autoplot's application scripting context.
+# Save the generated VAP alongside the mission readers.
+from java.io import File
+base=getParam('directory','/tmp/syntheticMission','Directory containing mission readers')
+tr=getParam('timerange','2026-01-01T00:00:00Z/PT1200S','Initial survey interval')
+
+base=PWD.rstrip('/')+'/'
+
+def uri(name,args=''):
+    return base+name+'.jyds'+'?timerange='+tr+args
+    
+reset()
+setLayout(8,1)
+dom.canvases[0].width=1100
+dom.canvases[0].height=1500
+sources=[('regions',''),('magnetometer','&product=Delta_B'),('ions',''),('electrons',''),('ions3d',''),('electrons3d',''),('waves','&product=Bx'),('waves','&product=Ex')]
+for i in xrange(len(sources)):
+    name,args=sources[i]
+    plot(i,uri(name,args))
+# Filters are saved in the VAP, retaining the original data URIs.
+for i in [4,5]:
+    pe=dom.plotElements[i]
+    pe.component='|slice1(32)'
+for i in [6,7]:
+    pe=dom.plotElements[i]
+    pe.component='|fftPower(512)'
+for i in xrange(8):
+    p=dom.plots[i]
+    p.xaxis.drawTickLabels=(i==7)
+    if i!=7:
+        p.xaxis.label=''
+    p.xaxis.range=datumRange(tr)
+    if not dom.controller.findBindings(dom,'timeRange',p.xaxis,'range'):
+        dom.controller.bind(dom,'timeRange',p.xaxis,'range')
+dom.timeRange=datumRange(tr)
+dom.plots[7].ticksURI=uri('ephemeris')
+fixLayout()
+save(File(base,'syntheticMission.vap').toString())
