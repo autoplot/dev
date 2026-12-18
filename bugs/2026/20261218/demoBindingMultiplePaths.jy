@@ -1,0 +1,42 @@
+setScriptTitle("MultiplePaths")
+setScriptDescription("New scale binding must break both existing range paths.")
+
+reset()
+setLayout(3)
+
+a= dom.plots[0].xaxis
+b= dom.plots[1].xaxis
+c= dom.plots[2].xaxis
+
+# Count only bindings between the axes used in this test.
+axes= [a,b,c]
+ids= [axis.getId() for axis in axes]
+
+def testBindings():
+    result= []
+    for binding in dom.getBindings():
+        if binding.getSrcId() in ids and binding.getDstId() in ids:
+            result.append(binding)
+    return result
+
+# Remove any automatically established bindings between test axes.
+for binding in testBindings():
+    dom.getController().removeBinding(binding)
+
+bind(a, 'range', b, 'range')
+bind(b, 'range', c, 'range')
+bind(a, 'range', c, 'range')
+bind(a, 'scale', c, 'scale')
+
+actual= testBindings()
+for binding in actual:
+    print binding
+assert len(actual)==2, "Expected 2 bindings, got %d" % len(actual)
+found= False
+for binding in actual:
+    src= (binding.getSrcId(), binding.getSrcProperty())
+    dst= (binding.getDstId(), binding.getDstProperty())
+    if (src==(a.getId(), 'scale') and dst==(c.getId(), 'scale')) or (dst==(a.getId(), 'scale') and src==(c.getId(), 'scale')):
+        found= True
+assert found, 'Requested binding is missing'
+print 'PASS: MultiplePaths'

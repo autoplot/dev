@@ -1,0 +1,39 @@
+setScriptTitle("ScaleThenRange")
+setScriptDescription("Range binding replaces conflicting scale binding.")
+
+reset()
+setLayout(2)
+
+a= dom.plots[0].xaxis
+b= dom.plots[1].xaxis
+
+# Count only bindings between the axes used in this test.
+axes= [a,b]
+ids= [axis.getId() for axis in axes]
+
+def testBindings():
+    result= []
+    for binding in dom.getBindings():
+        if binding.getSrcId() in ids and binding.getDstId() in ids:
+            result.append(binding)
+    return result
+
+# Remove any automatically established bindings between test axes.
+for binding in testBindings():
+    dom.getController().removeBinding(binding)
+
+bind(a, 'scale', b, 'scale')
+bind(a, 'range', b, 'range')
+
+actual= testBindings()
+for binding in actual:
+    print binding
+assert len(actual)==1, "Expected 1 bindings, got %d" % len(actual)
+found= False
+for binding in actual:
+    src= (binding.getSrcId(), binding.getSrcProperty())
+    dst= (binding.getDstId(), binding.getDstProperty())
+    if (src==(a.getId(), 'range') and dst==(b.getId(), 'range')) or (dst==(a.getId(), 'range') and src==(b.getId(), 'range')):
+        found= True
+assert found, 'Requested binding is missing'
+print 'PASS: ScaleThenRange'
