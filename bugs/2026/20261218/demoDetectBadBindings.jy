@@ -1,0 +1,15 @@
+setScriptDescription('Demo how both scale and range cannot be bound.')
+
+case= getParam('case','2','case 1 or 2')
+
+reset()
+
+if case=='1':
+    bind( dom.plots[0].xaxis, 'range', dom.plots[0].yaxis, 'range' )
+    bind( dom.plots[0].xaxis, 'scale', dom.plots[0].yaxis, 'scale' )
+elif case=='2':
+    setLayout(2)
+    bind( dom.plots[0].xaxis, 'range', dom.plots[1].xaxis, 'range' )
+    bind( dom.plots[0].xaxis, 'scale', dom.plots[0].yaxis, 'scale' )
+    bind( dom.plots[1].xaxis, 'scale', dom.plots[1].yaxis, 'scale' )
+    bind( dom.plots[0].yaxis, 'scale', dom.plots[1].yaxis, 'scale' )
