@@ -262,7 +262,7 @@ def events(tr,seed,regions):
                 if lo==0: l=o*PERIOD
                 if hi==5400: h=(o+1)*PERIOD
             if l<b and h>a:
-                r=datumRange(Units.us2000.createDatum(epoch+l*1.e6),Units.us2000.createDatum(epoch+h*1.e6))
+                r=datumRange([Units.us2000.createDatum(epoch+l*1.e6),Units.us2000.createDatum(epoch+h*1.e6)])
                 result=createEvent(result,r,color,label)
     if result is None: result=DDataSet.createRank2(0,4)
     return result
