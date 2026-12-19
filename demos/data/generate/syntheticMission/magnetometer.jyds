@@ -82,8 +82,6 @@ def meta(d,name,units,tt):
 def clock(rate,stride,tr,limit):
     epoch,first,stop=coordinates(rate,stride,tr)
     n=stop-first
-    if n>limit:
-        raise ValueError('Request too large; increase stride or shorten timerange')
     if n<0: raise ValueError('Invalid timerange')
     n=int(n)
     tt=axis(n,'Epoch',Units.us2000)
