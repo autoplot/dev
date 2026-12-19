@@ -1,0 +1,43 @@
+setScriptTitle("FourAxes")
+setScriptDescription("Indirect conflict involving four axes.")
+
+reset()
+setLayout(2)
+
+a= dom.plots[0].xaxis
+b= dom.plots[1].xaxis
+d= dom.plots[0].yaxis
+e= dom.plots[1].yaxis
+
+# Count only bindings between the axes used in this test.
+axes= [a,b,d,e]
+ids= [axis.getId() for axis in axes]
+
+def testBindings():
+    result= []
+    for binding in dom.getBindings():
+        if binding.getSrcId() in ids and binding.getDstId() in ids:
+            result.append(binding)
+    return result
+
+# Remove any automatically established bindings between test axes.
+for binding in testBindings():
+    dom.getController().removeBinding(binding)
+
+bind(a, 'range', b, 'range')
+bind(a, 'scale', d, 'scale')
+bind(b, 'scale', e, 'scale')
+bind(d, 'scale', e, 'scale')
+
+actual= testBindings()
+for binding in actual:
+    print binding
+assert len(actual)==3, "Expected 3 bindings, got %d" % len(actual)
+found= False
+for binding in actual:
+    src= (binding.getSrcId(), binding.getSrcProperty())
+    dst= (binding.getDstId(), binding.getDstProperty())
+    if (src==(d.getId(), 'scale') and dst==(e.getId(), 'scale')) or (dst==(d.getId(), 'scale') and src==(e.getId(), 'scale')):
+        found= True
+assert found, 'Requested binding is missing'
+print 'PASS: FourAxes'

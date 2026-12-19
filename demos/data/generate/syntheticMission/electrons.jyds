@@ -6,7 +6,7 @@ Time and energy; solid-angle-weighted mean of the pitch-angle distribution.
 </html>
 ''')
 
-tr=getParam('timerange','2026-01-01T00:00:00Z/PT1200S','timerange to load',{'maxWidth':'30 days'})
+tr=getParam('timerange','2026-01-01T00:00:00Z/PT1200S','timerange to load')
 seed=getParam('seed',42,'Mission seed')
 stride=getParam('stride',1,'Keep every Nth native sample (no averaging)',{'min':1})
 ne=getParam('nEnergy',64,'Energy channels',{'min':2})
@@ -84,6 +84,9 @@ def meta(d,name,units,tt):
 def clock(rate,stride,tr,limit):
     epoch,first,stop=coordinates(rate,stride,tr)
     n=stop-first
+    if n>limit:
+        raise ValueError('Request too large; increase stride or shorten timerange')
+    if n<0: raise ValueError('Invalid timerange')
     n=int(n)
     tt=axis(n,'Epoch',Units.us2000)
     tt.putProperty(QDataSet.MONOTONIC,Boolean.TRUE)
@@ -265,10 +268,94 @@ def events(tr,seed,regions):
                 if lo==0: l=o*PERIOD
                 if hi==5400: h=(o+1)*PERIOD
             if l<b and h>a:
-                r=datumRange(Units.us2000.createDatum(epoch+l*1.e6),Units.us2000.createDatum(epoch+h*1.e6))
+                r=datumRange([Units.us2000.createDatum(epoch+l*1.e6),Units.us2000.createDatum(epoch+h*1.e6)])
                 result=createEvent(result,r,color,label)
     if result is None: result=DDataSet.createRank2(0,4)
     return result
+
+# Synchronized E/B waveform packets: one second acquired every four seconds.
+def msc(tr,seed,stride,product):
+    fs=2048.; ns=2048; packetPeriod=4.
+    names=['Bx','By','Bz','Ex','Ey','Ez']
+    if product=='B': indices=[0,1,2]
+    elif product=='E': indices=[3,4,5]
+    elif product=='EB': indices=[0,1,2,3,4,5]
+    else: indices=[names.index(product)]
+    nc=len(indices)
+    tt,first,n=clock(1./packetPeriod,stride,tr,4000000//(ns*nc))
+    offsets=axis(ns,'Sample_Offset',Units.seconds)
+    offsets.putProperty(QDataSet.DESCRIPTION,'Time offset from the start of each waveform packet; 2048 samples per second.')
+    for j in xrange(ns): offsets.putValue(j,j/fs)
+    if nc==1: d=DDataSet.createRank2(n,ns)
+    else: d=DDataSet.createRank3(n,ns,nc)
+    monitor.setTaskSize(n)
+    for i in xrange(n):
+        if monitor.isCancelled(): raise CancelledOperationException()
+        monitor.setTaskProgress(i)
+        tick=(first+i)*stride
+        t=tick*packetPeriod
+        p,c,patch,amp,temp,fluct,phase=environment(t,seed)
+        r=Random(long(seed)+tick*1000037L+38191L)
+        sheets=0.
+        for center in [250.,390.,465.,580.,680.,820.,890.,990.]:
+            sheets+=g(p,center,8.)
+        broad=Math.sqrt(amp*(0.0004+0.035*c*patch*Math.exp(fluct)+0.10*sheets))
+        alf=Math.sqrt(amp)*(0.015+0.5*g(p,380.,45.)+0.7*g(p,785.,55.))
+        # Mode tuples: frequency Hz, B amplitude nT, phase speed km/s,
+        # propagation sign, ellipticity, direction tilt radians.
+        modes=[]
+        for k in xrange(12):
+            hz=5.*Math.pow(180.,(k+r.nextDouble())/12.)
+            modes.append((hz,broad*Math.pow(hz/5.,-0.33)/Math.sqrt(12.),300.+700.*r.nextDouble(),1-2*(k%2),0.2+0.7*r.nextDouble(),0.45*r.nextGaussian()))
+        modes.append((3.5,alf,350.,1,0.25,0.15))
+        for center,frequency,chirp,width,sign in [(480.,90.,0.012,30.,1),(675.,350.,-0.009,45.,-1),(860.,220.,0.003,25.,1)]:
+            hz=max(15.,min(850.,frequency*temp*Math.exp(chirp*max(-100.,min(100.,p-center)))))
+            modes.append((hz,0.7*Math.sqrt(amp)*g(p,center,width),4500.+5.*hz,sign,0.9,0.12))
+        # Each mode has transverse basis u=(cos tilt,0,-sin tilt), v=(0,1,0).
+        # k=(sin tilt,0,cos tilt); E=-v_phase*k cross B (Faraday law).
+        # Use oscillator recurrences rather than transcendental calls per sample.
+        oscillators=[]
+        for hz,a,speed,sign,ell,tilt in modes:
+            ph=2.*PI*r.nextDouble(); delta=2.*PI*hz/fs
+            ct=Math.cos(tilt); st=Math.sin(tilt)
+            oscillators.append([Math.cos(ph),Math.sin(ph),Math.cos(delta),Math.sin(delta),a*ct,a*ell,-a*st,sign*speed*0.001,ct,st])
+        for j in xrange(ns):
+            bx=0.; by=0.; bz=0.; ex=0.; ey=0.; ez=0.
+            for osc in oscillators:
+                co,si,cd,sd,ax,ay,az,v,ct,st=osc
+                x=ax*co; y=ay*si; z=az*co
+                bx+=x; by+=y; bz+=z
+                ex+=v*ct*y; ey-=v*(ct*x-st*z); ez-=v*st*y
+                osc[0]=co*cd-si*sd; osc[1]=si*cd+co*sd
+            # Always draw all six noise samples, irrespective of selected product.
+            values=[bx+0.003*r.nextGaussian(),by+0.003*r.nextGaussian(),bz+0.003*r.nextGaussian(),ex+0.015*r.nextGaussian(),ey+0.015*r.nextGaussian(),ez+0.015*r.nextGaussian()]
+            if nc==1: d.putValue(i,j,values[indices[0]])
+            else:
+                for k in xrange(nc): d.putValue(i,j,k,values[indices[k]])
+    bu=Units.lookupUnits('nT'); eu=Units.lookupUnits('mV/m')
+    description='Synthetic synchronized AC electric and magnetic waveforms. One-second packets every four seconds at 2048 Hz. Cusp turbulence, current sheets and whistler-like emissions share the orbital environment. Plane-wave E and B are related by Faraday law with illustrative phase speeds; independent sensor noise is added. Local model axes, not calibrated spacecraft coordinates.'
+    d.putProperty(QDataSet.NAME,'Waveform_'+product)
+    d.putProperty(QDataSet.LABEL,product+' waveform')
+    d.putProperty(QDataSet.TITLE,'Synthetic Plasma Waveform '+product)
+    d.putProperty(QDataSet.DESCRIPTION,description)
+    d.putProperty(QDataSet.DEPEND_0,tt)
+    d.putProperty(QDataSet.DEPEND_1,offsets)
+    if product!='EB':
+        u=bu
+        if indices[0]>=3: u=eu
+        d.putProperty(QDataSet.UNITS,u)
+    if nc>1:
+        descriptor=DDataSet.createRank2(nc,0)
+        for k in xrange(nc):
+            idx=indices[k]; u=bu
+            if idx>=3: u=eu
+            descriptor.putProperty(QDataSet.NAME,k,names[idx])
+            descriptor.putProperty(QDataSet.LABEL,k,names[idx])
+            descriptor.putProperty(QDataSet.TITLE,k,'Synthetic '+names[idx]+' waveform')
+            descriptor.putProperty(QDataSet.DESCRIPTION,k,description)
+            descriptor.putProperty(QDataSet.UNITS,k,u)
+        d.putProperty(QDataSet.BUNDLE_2,descriptor)
+    return d
 
 monitor.started()
 try:

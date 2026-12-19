@@ -13,3 +13,6 @@ Reader interfaces: titles, descriptions and literal getParam declarations preced
 Version 4: All readers report progress in their outer sample or orbit loop,
 check cancellation using CancelledOperationException, and finish the supplied
 monitor in a finally block. Existing request limits and scientific model are unchanged.
+
+## Plasma waveform instrument
+`msc.jyds` replaces direct PSD with synchronized E/B waveforms. One-second packets at 2048 Hz start every four seconds, anchored to the mission epoch. Stride skips whole packets. Requests select packet start times in the half-open interval. B and E return rank-3 time x offset x component; EB returns all six (B first), with mixed units in BUNDLE_2. Individual components return rank-2 time x offset for FFT processing. The default is B. E and B use the same transverse modes with E=-v_phase k cross B; phase speeds and noise are illustrative. Packet phases are independent, not continuous across gaps. Four million output cells maximum; shorten timerange or increase stride. No direct PSD, transfer function or ADC quantization. Not tested in Autoplot.
