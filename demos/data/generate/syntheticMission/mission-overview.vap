@@ -1683,7 +1683,7 @@
             </Plot>
         </property>
         <property name="timeRange" type="datumRange">
-            <datumRange units="us2000" value="2026-01-01 12:00 to 15:00"/>
+            <datumRange units="us2000" value="2026-01-01 13:25 to 14:00"/>
         </property>
     </Application>
 </vap>
