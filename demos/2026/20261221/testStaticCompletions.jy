@@ -6,6 +6,8 @@ from org.das2.jythoncompletion import StaticCompletionSource as Source
 from org.das2.jythoncompletion import StaticMemberCompletion as Members
 
 results = []
+
+
 def check(label, test):
     start = System.nanoTime()
     try:
@@ -15,32 +17,38 @@ def check(label, test):
         import sys
         status = 'FAIL: %s' % sys.exc_info()[1]
     elapsed = (System.nanoTime()-start)/1000000.0
-    results.append((label,status,elapsed))
-    print '%s: %s (%.1f ms)' % (label,status,elapsed)
+    results.append((label, status, elapsed))
+    print '%s: %s (%.1f ms)' % (label, status, elapsed)
+
 
 def infer(src, name, line):
-    return S.getInferredInstanceType(src,name,line,1,True)
+    return S.getInferredInstanceType(src, name, line, 1, True)
+
 
 def expect(t, name):
     assert t is not None, 'unknown; expected '+name
-    assert t.getName() == name, 'expected %s, got %s' % (name,t.getName())
+    assert t.getName() == name, 'expected %s, got %s' % (name, t.getName())
+
 
 def local():
     src = "def f(uri):\n    ds = getDataSet(uri)\n    pass\n    later = 2\n"
-    n = S.getLocalCompletionNames(src,3,1,True)
-    expect(n.get('ds'),'org.das2.qds.QDataSet')
+    n = S.getLocalCompletionNames(src, 3, 1, True)
+    expect(n.get('ds'), 'org.das2.qds.QDataSet')
     assert n.containsKey('uri') and not n.containsKey('later')
 
+
 def mathReturn():
-    expect(infer('from math import hypot as h\ndef f(dx,dy):\n    length = h(dx,dy)\n    pass\n','length',4),'double')
+    expect(infer('from math import hypot as h\ndef f(dx,dy):\n    length = h(dx,dy)\n    pass\n', 'length', 4), 'double')
+
 
 def dictionary():
-    expect(infer("p = {}\np['a'] = 'hello'\nx = p['a']\npass\n",'x',4),'java.lang.String')
+    expect(infer("p = {}\np['a'] = 'hello'\nx = p['a']\npass\n", 'x', 4), 'java.lang.String')
+
 
 def callback():
     src = 'from java.awt.event import MouseAdapter\ndef helper(evt):\n    pass\nclass Listener(MouseAdapter):\n    def mousePressed(self,e):\n        helper(e)\n'
-    expect(infer(src,'e',6),'java.awt.event.MouseEvent')
-    expect(infer(src,'evt',3),'java.awt.event.MouseEvent')
+    expect(infer(src, 'e', 6), 'java.awt.event.MouseEvent')
+    expect(infer(src, 'evt', 3), 'java.awt.event.MouseEvent')
 
 drag = '''from java.awt import RenderingHints
 from org.das2.event import AbstractDragRenderer
@@ -52,39 +60,99 @@ class Renderer(AbstractDragRenderer):
     def renderDrag(self,g,p1,p2):
         drawSquiggle(g,p1,p2)
 '''
+
+
 def dragAt(line, repair):
     lines = drag.splitlines(True)
     caret = len(''.join(lines[:line-1])) + len('    gr.setR')
     src = drag
     if repair:
-        prepared = Source.prepare(src,caret)
+        prepared = Source.prepare(src, caret)
         assert prepared.line == line
         src = prepared.source
         assert 'drawSquiggle(g,p1,p2)' in src
-    t = infer(src,'gr',line)
-    expect(t,'java.awt.Graphics2D')
-    assert 'setRenderingHint' in [c.name for c in Members.complete(t,'setR')]
-    expect(infer(src,'A',line),'java.awt.Point')
-    expect(infer(src,'B',line),'java.awt.Point')
+    t = infer(src, 'gr', line)
+    expect(t, 'java.awt.Graphics2D')
+    assert 'setRenderingHint' in [c.name for c in Members.complete(t, 'setR')]
+    expect(infer(src, 'A', line), 'java.awt.Point')
+    expect(infer(src, 'B', line), 'java.awt.Point')
+
 
 def noExecutionSmoke():
     # No destructive payloads. This is a smoke test, not a security proof.
     # Put the sentinel in a function that is never called by the test harness.
     src = "def f():\n    ds = getDataSet('vap+inline:randn(10)')\n    pass\n    raise RuntimeError('fixture must never execute')\n"
-    expect(infer(src,'ds',3),'org.das2.qds.QDataSet')
+    expect(infer(src, 'ds', 3), 'org.das2.qds.QDataSet')
 
 print 'Static completion API tests (not editor dispatch tests)'
 print 'Experimental editor flag: %s' % System.getProperty('autoplot.staticCompletions')
-check('local scope',local)
-check('math return',mathReturn)
-check('dictionary entry',dictionary)
-check('Java callback propagation',callback)
-check('single line original',lambda: dragAt(4,False))
-check('multiline original',lambda: dragAt(5,False))
-check('single line repaired',lambda: dragAt(4,True))
-check('multiline repaired',lambda: dragAt(5,True))
-check('inference smoke',noExecutionSmoke)
+check('local scope', local)
+check('math return', mathReturn)
+check('dictionary entry', dictionary)
+check('Java callback propagation', callback)
+check('single line original', lambda: dragAt(4, False))
+check('multiline original', lambda: dragAt(5, False))
+check('single line repaired', lambda: dragAt(4, True))
+check('multiline repaired', lambda: dragAt(5, True))
+check('inference smoke', noExecutionSmoke)
+
+
+def datasetContracts():
+    src = "from org.das2.qds import QDataSet\nds = getDataSet(uri)\nx = ds.property(QDataSet.DEPEND_0)\nu = ds.property('UNITS')\ny = ds[0] * 2\npass\n"
+    expect(infer(src, 'x', 6), 'org.das2.qds.QDataSet')
+    expect(infer(src, 'u', 6), 'org.das2.datum.Units')
+    expect(infer(src, 'y', 6), 'org.das2.qds.QDataSet')
+
+
+def paramContracts():
+    src = "stride = getParam('stride', 1, 'stride')\ntr = getParam('timerange', '2026-12-21', 'range')\npass\n"
+    expect(infer(src, 'stride', 3), 'int')
+    expect(infer(src, 'tr', 3), 'java.lang.String')
+
+
+def domContracts():
+    expect(infer('p = dom.plots[0]\npass\n', 'p', 2), 'org.autoplot.dom.Plot')
+
+check('QDataSet contracts', datasetContracts)
+check('getParam contracts', paramContracts)
+check('DOM contracts', domContracts)
+
+
+def uriNested():
+    from org.autoplot.jythonsupport import SimplifyScriptSupport
+    from org.python.core import parser
+    from java.util import LinkedHashMap
+    src = "D='https://example.invalid/'\nD2='outer/'\nds=getDataSet(D+D2+'file.csv?column=x')\nif True:\n    D2='inner/'\n    z=zeros(40)\n    ds=getDataSet(D+D2+'file.csv?column=x')\nelse:\n    D2='other/'\n    ds=getDataSet(D+D2+'file.csv?column=x')\n"
+    ast = parser.parse(src, 'exec')
+    for row, folder in [(3, 'outer'), (7, 'inner'), (10, 'other')]:
+        actual = SimplifyScriptSupport.tryResolveStringNode(ast, row, 0, LinkedHashMap())
+        assert actual == 'https://example.invalid/'+folder+'/file.csv?column=x', str(actual)
+
+check('nested URI resolution (no network)', uriNested)
+
+
+def expressionPrefixes():
+    for text in ['if lengt', '_= lengt', 'foo(lengt', 'return lengt', 'x = 2 * lengt']:
+        assert Source.expressionPrefix(text)[1] == 'lengt', text
+    assert Source.expressionPrefix('if gr.setR')[0] == 'gr'
+    assert Source.expressionPrefix("'https://example.invalid/") is None
+    src = 'length=1\nif lengt:\n    pass\n'
+    prepared = Source.prepare(src, src.index('lengt:')+5)
+    assert 'if True:\n    pass' in prepared.source
+
+check('expression prefixes and conditional recovery', expressionPrefixes)
+def domChainSimplification():
+    from org.autoplot.jythonsupport import SimplifyScriptSupport as Simplify
+    src = 'aci1 = dom.dataSourceFilters[0].controller.dataSet\naci2 = dom.dataSourceFilters[999999].controller.dataSet\npass\n'
+    expect(infer(src, 'aci2', 3), 'org.das2.qds.QDataSet')
+    for simplified in [Simplify.simplifyScriptToCompletionsLegacy(src),
+                       Simplify.simplifyScriptToCompletionsStatic(src, src.index('pass'), src)]:
+        assert 'dom.dataSourceFilters[' not in simplified, simplified
+        assert 'QDataSet as aci1__CLASSTYPE' in simplified, simplified
+        assert 'QDataSet as aci2__CLASSTYPE' in simplified, simplified
+
+check('DOM chain simplification without indexing', domChainSimplification)
 failed = [r for r in results if r[1] != 'PASS']
-print '%d/%d passed' % (len(results)-len(failed),len(results))
+print '%d/%d passed' % (len(results)-len(failed), len(results))
 if failed:
     raise AssertionError('%d completion tests failed' % len(failed))
