@@ -1,0 +1,6 @@
+
+def process(pe):
+    pe.id='mype'
+    # why does completions think pe is a Plot?
+    
+process(dom.plotElements[0])

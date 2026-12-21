@@ -1,0 +1,90 @@
+# Run in Autoplot with the experimental completion classes installed.
+# Jython 2.2 compatible. Fixture strings are analyzed, NEVER executed.
+from java.lang import System
+from org.autoplot.jythonsupport import StaticCodeAnalysis as S
+from org.das2.jythoncompletion import StaticCompletionSource as Source
+from org.das2.jythoncompletion import StaticMemberCompletion as Members
+
+results = []
+def check(label, test):
+    start = System.nanoTime()
+    try:
+        test()
+        status = 'PASS'
+    except:
+        import sys
+        status = 'FAIL: %s' % sys.exc_info()[1]
+    elapsed = (System.nanoTime()-start)/1000000.0
+    results.append((label,status,elapsed))
+    print '%s: %s (%.1f ms)' % (label,status,elapsed)
+
+def infer(src, name, line):
+    return S.getInferredInstanceType(src,name,line,1,True)
+
+def expect(t, name):
+    assert t is not None, 'unknown; expected '+name
+    assert t.getName() == name, 'expected %s, got %s' % (name,t.getName())
+
+def local():
+    src = "def f(uri):\n    ds = getDataSet(uri)\n    pass\n    later = 2\n"
+    n = S.getLocalCompletionNames(src,3,1,True)
+    expect(n.get('ds'),'org.das2.qds.QDataSet')
+    assert n.containsKey('uri') and not n.containsKey('later')
+
+def mathReturn():
+    expect(infer('from math import hypot as h\ndef f(dx,dy):\n    length = h(dx,dy)\n    pass\n','length',4),'double')
+
+def dictionary():
+    expect(infer("p = {}\np['a'] = 'hello'\nx = p['a']\npass\n",'x',4),'java.lang.String')
+
+def callback():
+    src = 'from java.awt.event import MouseAdapter\ndef helper(evt):\n    pass\nclass Listener(MouseAdapter):\n    def mousePressed(self,e):\n        helper(e)\n'
+    expect(infer(src,'e',6),'java.awt.event.MouseEvent')
+    expect(infer(src,'evt',3),'java.awt.event.MouseEvent')
+
+drag = '''from java.awt import RenderingHints
+from org.das2.event import AbstractDragRenderer
+def drawSquiggle(gr,A,B):
+    gr.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+    gr.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL,
+                        RenderingHints.VALUE_STROKE_PURE)
+class Renderer(AbstractDragRenderer):
+    def renderDrag(self,g,p1,p2):
+        drawSquiggle(g,p1,p2)
+'''
+def dragAt(line, repair):
+    lines = drag.splitlines(True)
+    caret = len(''.join(lines[:line-1])) + len('    gr.setR')
+    src = drag
+    if repair:
+        prepared = Source.prepare(src,caret)
+        assert prepared.line == line
+        src = prepared.source
+        assert 'drawSquiggle(g,p1,p2)' in src
+    t = infer(src,'gr',line)
+    expect(t,'java.awt.Graphics2D')
+    assert 'setRenderingHint' in [c.name for c in Members.complete(t,'setR')]
+    expect(infer(src,'A',line),'java.awt.Point')
+    expect(infer(src,'B',line),'java.awt.Point')
+
+def noExecutionSmoke():
+    # No destructive payloads. This is a smoke test, not a security proof.
+    # Put the sentinel in a function that is never called by the test harness.
+    src = "def f():\n    ds = getDataSet('vap+inline:randn(10)')\n    pass\n    raise RuntimeError('fixture must never execute')\n"
+    expect(infer(src,'ds',3),'org.das2.qds.QDataSet')
+
+print 'Static completion API tests (not editor dispatch tests)'
+print 'Experimental editor flag: %s' % System.getProperty('autoplot.staticCompletions')
+check('local scope',local)
+check('math return',mathReturn)
+check('dictionary entry',dictionary)
+check('Java callback propagation',callback)
+check('single line original',lambda: dragAt(4,False))
+check('multiline original',lambda: dragAt(5,False))
+check('single line repaired',lambda: dragAt(4,True))
+check('multiline repaired',lambda: dragAt(5,True))
+check('inference smoke',noExecutionSmoke)
+failed = [r for r in results if r[1] != 'PASS']
+print '%d/%d passed' % (len(results)-len(failed),len(results))
+if failed:
+    raise AssertionError('%d completion tests failed' % len(failed))

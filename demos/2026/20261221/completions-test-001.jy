@@ -1,0 +1,9 @@
+ds= getDataSet('vap+inline:randn(10)')
+
+def addOne(d):
+    # there should be a completion for d--we know it is a QDataSet
+    return d+2
+    
+for d in ds:
+    print '%0.5f %s' % ( d, addOne(d) )
+    

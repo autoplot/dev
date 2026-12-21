@@ -1,0 +1,7 @@
+p= dict()
+#assert isinstance( p, Plot )
+p['a']='hello'
+
+print p
+x= p['a']
+x # why does it think this a QDataSet?

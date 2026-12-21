@@ -1,0 +1,12 @@
+setScriptDescription('Verify that URI completions are still supported.')
+
+D='https://github.com/autoplot/dev/demos/data/generate/'
+D2= 'syntheticMission/'
+ds= getDataSet(D+D2+'synthetic-cusp-orbits.dat?column=field2')
+
+if True:
+    D='https://github.com/autoplot/dev/demos/data/generate/'
+    D2= 'syntheticMission/'
+    z= zeros(40)
+    ds= getDataSet(D+D2+'synthetic-cusp-orbits.dat?column=field2')
+    
