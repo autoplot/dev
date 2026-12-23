@@ -1,0 +1,16 @@
+from org.das2.event import BoxSelectorMouseModule
+from org.das2.graph import Painter
+
+sc= getParam('sc','both','spacecraft',['TS1','TS2','both'])
+
+if sc=='both':
+    text= 'TS1 and TS2'
+else:
+    text= sc
+    
+class MyPainter(Painter):
+    def paint( self, g ):
+        g.rotate( PI/4, 320, 320 )
+        g.drawString( text,320,320 )
+        
+dom.plots[0].controller.dasPlot.setTopDecorator(MyPainter())
