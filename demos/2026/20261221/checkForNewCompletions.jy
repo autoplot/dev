@@ -1,0 +1,15 @@
+from org.autoplot.jythonsupport import StaticCodeAnalysis
+from java.lang import System
+
+print System.getProperty('autoplot.staticCompletions')
+
+src = '''from org.das2.graph import Painter
+
+class MyPainter(Painter):
+    def paint(self, g):
+        oldStroke = g.getStroke()
+        oldColor = g.getColor()
+'''
+
+print StaticCodeAnalysis.getInferredInstanceType(
+    src, 'g', 5, 1, True)

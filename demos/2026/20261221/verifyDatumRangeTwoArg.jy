@@ -1,0 +1,17 @@
+dr= datumRange(4,5)
+print dr
+
+dr= datumRange('4m','5m')
+print dr
+
+dr= datumRange('4m','500cm')
+print dr
+
+dr= datumRange('4m','500cm')
+print dr
+
+dr= datumRange(['4m','5m'])
+print dr
+
+dr= datumRange([4,5],Units.meters)
+print dr
