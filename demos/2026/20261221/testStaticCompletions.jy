@@ -199,6 +199,44 @@ def enumWarnings():
 check('getParam enumerated completions', enumValues)
 check('getParam enumerated warnings', enumWarnings)
 
+def overrideDeclarations():
+    src = "from java.awt.event import MouseAdapter\nclass Listener(MouseAdapter):\n    def mouseClicked(self, evt):\n        pass\n    def mouseP"
+    choices = list(S.getOverrideCompletions(src, len(src), True))
+    assert 'mousePressed(self, evt):' in choices, choices
+    src = src[:-6]
+    choices = list(S.getOverrideCompletions(src, len(src), True))
+    assert 'mouseClicked(self, evt):' not in choices
+    assert 'mouseReleased(self, evt):' in choices
+    src = "from org.das2.graph import Painter\nclass P(Painter):\n    def "
+    assert 'paint(self, g):' in list(S.getOverrideCompletions(src, len(src), True))
+    src = "def "
+    assert not list(S.getOverrideCompletions(src, len(src), True))
+
+
+check('Java override declarations', overrideDeclarations)
+
+def legacyLint():
+    from org.autoplot.jythonsupport import JythonUtil
+    from java.io import LineNumberReader, StringReader
+    from java.util import ArrayList
+    src = "sc = getParam('sc','both','spacecraft',['TS1','TS2','both'])\nif sc == 'Both':\n    pass\n"
+    diagnostics = S.analyze(src, True, None).javaDiagnostics
+    assert len([d for d in diagnostics if 'getParam allowed values' in d.message]) == 1, 'enum diagnostic missing'
+    nodes = list(S.showReassignFunctionCall(src, True, None))
+    assert not nodes, 'enum leaked into legacy nodes: %s' % nodes
+    errors = ArrayList()
+    assert not JythonUtil.pythonLint(LineNumberReader(StringReader(src)), errors), 'enum leaked into pythonLint: %s' % errors
+    assert errors.isEmpty(), 'unexpected errors: %s' % errors
+    # len is predefined in both legacy and explicit-import environments.
+    src = "len = 1\nlen(2)\n"
+    nodes = list(S.showReassignFunctionCall(src, True, None))
+    assert len(nodes) == 1, 'expected one len conflict, got %s' % nodes
+    assert JythonUtil.pythonLint(LineNumberReader(StringReader(src)), errors), 'pythonLint missed len conflict'
+    assert list(errors) == ['2:len'], 'unexpected conflict messages: %s' % errors
+
+
+check('legacy lint diagnostic isolation', legacyLint)
+
 failed = [r for r in results if r[1] != 'PASS']
 print '%d/%d passed' % (len(results)-len(failed), len(results))
 if failed:
