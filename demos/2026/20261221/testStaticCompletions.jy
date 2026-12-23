@@ -152,6 +152,53 @@ def domChainSimplification():
         assert 'QDataSet as aci2__CLASSTYPE' in simplified, simplified
 
 check('DOM chain simplification without indexing', domChainSimplification)
+
+
+
+def instanceMembers():
+    src = "from java.awt.event import MouseAdapter\nclass Listener(MouseAdapter):\n    def __init__(self):\n        self.ds = linspace(0, 10, 100)\n    def reset(self):\n        pass\n    def mousePressed(self, evt):\n        pass\n"
+    members = S.getInstanceCompletionMembers(src, 'self', 8, 1, True)
+    assert members.containsKey('reset')
+    expect(members.get('ds'), 'org.das2.qds.QDataSet')
+    expect(infer(src, 'self.ds', 8), 'org.das2.qds.QDataSet')
+    expect(infer(src, 'self', 8), 'java.awt.event.MouseAdapter')
+
+
+def purePythonInstance():
+    src = "class Example:\n    def __init__(obj):\n        obj.label = 'hello'\n    def reset(obj):\n        pass\n"
+    members = S.getInstanceCompletionMembers(src, 'obj', 5, 1, True)
+    assert members.containsKey('reset')
+    expect(members.get('label'), 'java.lang.String')
+
+
+check('Java-derived instance members', instanceMembers)
+check('Python instance members', purePythonInstance)
+
+
+
+def enumValues():
+    for constraint in ["['ts1', 'ts2', 'both']", "{'values': ['ts1', 'ts2', 'both']}"]:
+        src = "sc = getParam('sc', 'ts2', 'TRACERS Spacecraft', %s)\nif sc == 'ts':\n    pass\n" % constraint
+        caret = src.index("'ts':") + 3
+        assert list(S.getAllowedValueCompletions(src, caret, True)) == ['2', 'ts1', 'ts2']
+        src = src.replace("'ts2', 'TRACERS", "'', 'TRACERS")
+        caret = src.index("'', 'TRACERS") + 1
+        assert list(S.getAllowedValueCompletions(src, caret, True)) == ['0', 'ts1', 'ts2', 'both']
+
+
+def enumWarnings():
+    src = "sc = getParam('sc', 'ts2', 'Spacecraft', ['ts1', 'ts2', 'both'])\nif sc == 'ts3':\n    pass\n"
+    def warnings(text):
+        return [d.message for d in S.analyze(text, True, None).javaDiagnostics if 'getParam allowed values' in d.message]
+    assert len(warnings(src)) == 1
+    assert len(warnings(src.replace("'ts2', 'Spacecraft", "'ts4', 'Spacecraft"))) == 2
+    assert len(warnings(src.replace('if sc', "sc = 'ts3'\nif sc"))) == 0
+    assert len(warnings(src.replace('if sc', 'alias = sc\nif alias'))) == 1
+
+
+check('getParam enumerated completions', enumValues)
+check('getParam enumerated warnings', enumWarnings)
+
 failed = [r for r in results if r[1] != 'PASS']
 print '%d/%d passed' % (len(results)-len(failed), len(results))
 if failed:
