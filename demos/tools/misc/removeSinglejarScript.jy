@@ -7,7 +7,7 @@ and verifies that this is followed by "PK"''')
 
 setScriptLabel('Copy Single-Jar and Release')
 
-vers= getParam( 'vers', 'devel', 'devel or latest', { 'examples':['devel','latest','v2026a_10','v2027a_1','v2027a_10']} )
+vers= getParam( 'vers', 'devel', 'devel or latest', { 'examples':['devel','latest','v2026a_11','v2027a_1','v2027a_10']} )
 
 if vers[0]=='v':
    versa= 'latest'
